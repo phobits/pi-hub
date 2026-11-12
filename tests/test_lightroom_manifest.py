@@ -9,6 +9,7 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 from unittest import mock
+from urllib import parse as urllib_parse
 
 from smart_display import album_sync
 from smart_display.cache.image_cache import (
@@ -21,6 +22,7 @@ from smart_display.cache.image_cache import (
 from smart_display.providers.lightroom_source import (
     LightroomSourceProvider,
     _extract_lightroom_api_images,
+    _parse_lightroom_api_page,
     extract_image_urls,
 )
 from tests._support import FakeHttpClient, make_app_config, make_state_store
@@ -355,6 +357,107 @@ class AlbumApiFailureKeepsCacheTest(unittest.TestCase):
         self.assertEqual(self._cached_files(), before)
         health = self.store.health_payload()["providers"]["screensaver"]
         self.assertEqual(health["status"], "stale")
+
+
+class AlbumApiPaginationTest(unittest.TestCase):
+    """The API answers at most 100 assets and links the rest with
+    ``links.next`` (#30). Reading only page 1 let new photos push old ones
+    out of the cache instead of joining them."""
+
+    # Same fixture as above, without inheriting (and re-running) its tests.
+    PAGE_URL = AlbumApiFailureKeepsCacheTest.PAGE_URL
+    API_URL = AlbumApiFailureKeepsCacheTest.API_URL
+    PAGE = AlbumApiFailureKeepsCacheTest.PAGE
+    setUp = AlbumApiFailureKeepsCacheTest.setUp
+    _cached_files = AlbumApiFailureKeepsCacheTest._cached_files
+
+    PAGE2_URL = "https://photos.adobe.io/v2/spaces/space/albums/album/assets?page=2"
+    API_PAGE1 = """while (1) {}
+    {
+      "base": "https://photos.adobe.io/v2/spaces/space/",
+      "links": {"next": {"href": "albums/album/assets?page=2"}},
+      "resources": [
+        {"asset": {"links": {"/rels/rendition_type/1280": {
+          "href": "assets/a1/revisions/rev/renditions/r1280"}}}},
+        {"asset": {"links": {"/rels/rendition_type/1280": {
+          "href": "assets/a2/revisions/rev/renditions/r1280"}}}}
+      ]
+    }
+    """
+    API_PAGE2 = """while (1) {}
+    {
+      "base": "https://photos.adobe.io/v2/spaces/space/",
+      "resources": [
+        {"asset": {"links": {"/rels/rendition_type/1280": {
+          "href": "assets/a3/revisions/rev/renditions/r1280"}},
+          "payload": {"develop": {"crop": 1}}}}
+      ]
+    }
+    """
+
+    def _refresh_pages(self, page1: str, **page2_response) -> FakeHttpClient:
+        http = FakeHttpClient()
+        http.add_response("GET", self.PAGE_URL, body=self.PAGE)
+        http.add_response("GET", self.API_URL, body=page1)
+        if page2_response:
+            http.add_response("GET", self.PAGE2_URL, **page2_response)
+        LightroomSourceProvider(
+            self.config, self.store, self.cache, http_client=http
+        ).refresh()
+        return http
+
+    def _cached_assets(self) -> set[str]:
+        return {
+            urllib_parse.urlsplit(entry.source_url).path.split("/assets/")[1].split("/")[0]
+            for entry in self.cache.entries()
+        }
+
+    def test_all_pages_join_the_album(self) -> None:
+        self._refresh_pages(self.API_PAGE1, body=self.API_PAGE2)
+
+        self.assertEqual(self._cached_assets(), {"a1", "a2", "a3"})
+        health = self.store.health_payload()["providers"]["screensaver"]
+        self.assertEqual(health["status"], "ok")
+
+    def test_later_page_keeps_its_edit_fingerprint(self) -> None:
+        images, next_url = _parse_lightroom_api_page(self.API_PAGE2, self.PAGE2_URL)
+        self.assertIsNone(next_url)
+        [fingerprint] = images.values()
+        self.assertTrue(fingerprint)
+
+    def test_failed_later_page_keeps_cached_album(self) -> None:
+        self._refresh_pages(self.API_PAGE1, body=self.API_PAGE2)
+        before = self._cached_files()
+        self.assertEqual(len(before), 3)
+
+        # Page 1 alone would reconcile a3 away.
+        self._refresh_pages(self.API_PAGE1, status=500, body="")
+
+        self.assertEqual(self._cached_files(), before)
+        health = self.store.health_payload()["providers"]["screensaver"]
+        self.assertEqual(health["status"], "stale")
+
+    def test_next_loop_fails_instead_of_spinning(self) -> None:
+        self._refresh_pages(self.API_PAGE1, body=self.API_PAGE2)
+        before = self._cached_files()
+
+        looping = self.API_PAGE2.replace(
+            '"resources"', '"links": {"next": {"href": "albums/album/assets?page=2"}}, "resources"'
+        )
+        http = self._refresh_pages(self.API_PAGE1, body=looping)
+
+        self.assertEqual(self._cached_files(), before)
+        self.assertEqual(
+            sum(1 for call in http.calls if call.url == self.PAGE2_URL), 1
+        )
+
+    def test_non_http_next_ends_the_album(self) -> None:
+        page1 = self.API_PAGE1.replace(
+            '"albums/album/assets?page=2"', '"javascript:alert(1)"'
+        )
+        self._refresh_pages(page1)
+
+        self.assertEqual(self._cached_assets(), {"a1", "a2"})
 
 
 class PerTickDownloadLimitTest(unittest.TestCase):

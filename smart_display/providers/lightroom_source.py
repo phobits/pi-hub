@@ -19,6 +19,9 @@ REDIRECT_STATUSES = {301, 302, 303, 307, 308}
 MAX_ALBUM_REDIRECTS = 5
 LIGHTROOM_API_KEY = "LightroomMobileWeb1"
 ALBUM_API_MAX_BYTES = 2_000_000
+# 100 assets per page (#30) — 20 pages are 2000 photos, far beyond the album.
+# Only a guard against a ``next`` loop; reaching it fails the whole fetch.
+MAX_ALBUM_API_PAGES = 20
 
 # Plan B9: HTML pages from Lightroom public albums are small JSON islands
 # inside a static shell — 512 KiB is plenty and protects us from accidental
@@ -204,15 +207,33 @@ class LightroomSourceProvider(BaseProvider):
         # again, as a different rendition — so it is no fallback: a failed or
         # empty answer would reconcile the cache down to that one photo and
         # delete the rest. Raising leaves the cache alone and the tile stale.
-        response = self._http.get(
-            album_api_url,
-            timeout=self.config.screensaver.timeout_seconds,
-            max_bytes=ALBUM_API_MAX_BYTES,
-        )
-        if not response.ok:
-            raise HttpError(f"Lightroom album API antwortete mit {response.status}")
+        #
+        # The API answers at most 100 assets and points at the rest with
+        # ``links.next`` (#30). The same rule holds per page: a failed later
+        # page raises, because a partial album would reconcile the cache down
+        # to the first pages.
+        api_images: dict[str, str | None] = {}
+        url: str | None = album_api_url
+        seen: set[str] = set()
+        while url:
+            if url in seen or len(seen) >= MAX_ALBUM_API_PAGES:
+                raise RuntimeError("Lightroom album API: zu viele Seiten.")
+            seen.add(url)
+            response = self._http.get(
+                url,
+                timeout=self.config.screensaver.timeout_seconds,
+                max_bytes=ALBUM_API_MAX_BYTES,
+            )
+            if not response.ok:
+                raise HttpError(
+                    f"Lightroom album API antwortete mit {response.status}"
+                )
+            page_images, url = _parse_lightroom_api_page(
+                response.text(), response.url
+            )
+            for image_url, fingerprint in page_images.items():
+                api_images.setdefault(image_url, fingerprint)
 
-        api_images = _extract_lightroom_api_images(response.text(), response.url)
         if not api_images:
             raise RuntimeError("Lightroom album API lieferte keine Bilder.")
         return api_images
@@ -279,17 +300,36 @@ def _extract_json_object_after_marker(html_text: str, marker: str) -> dict | Non
 def _extract_lightroom_api_images(
     payload_text: str, api_url: str
 ) -> dict[str, str | None]:
+    return _parse_lightroom_api_page(payload_text, api_url)[0]
+
+
+def _parse_lightroom_api_page(
+    payload_text: str, api_url: str
+) -> tuple[dict[str, str | None], str | None]:
+    """One album API page: ``({rendition URL: fingerprint}, next page URL)``.
+
+    ``links.next`` is relative to the page's ``base``. A ``next`` that does
+    not resolve to http(s) ends the album rather than being fetched.
+    """
     payload = _parse_guarded_json(payload_text)
     if not isinstance(payload, dict):
-        return {}
+        return {}, None
     base = payload.get("base")
     if not isinstance(base, str) or not base:
         base = api_url
 
+    next_url: str | None = None
+    links = payload.get("links")
+    next_link = links.get("next") if isinstance(links, dict) else None
+    if isinstance(next_link, dict) and isinstance(next_link.get("href"), str):
+        candidate = urllib_parse.urljoin(base, next_link["href"])
+        if candidate.lower().startswith(("http://", "https://")):
+            next_url = candidate
+
     images: dict[str, str | None] = {}
     resources = payload.get("resources")
     if not isinstance(resources, list):
-        return {}
+        return {}, next_url
     for resource in resources:
         if not isinstance(resource, dict):
             continue
@@ -303,7 +343,7 @@ def _extract_lightroom_api_images(
         if href:
             url = _with_api_key(urllib_parse.urljoin(base, href))
             images.setdefault(url, _develop_fingerprint(asset))
-    return images
+    return images, next_url
 
 
 def _develop_fingerprint(asset: dict) -> str:

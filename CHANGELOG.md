@@ -11,6 +11,17 @@ Commit einzeln aufzuführen.
 
 ## [Unreleased]
 
+## [0.19.1] - 2026-11-12
+
+### Behoben
+- Bildschirmschoner ([#30](https://github.com/phobits/pi-hub/issues/30)): Das
+  Lightroom-Album wird vollständig geladen, nicht nur die ersten 100 Fotos. Die
+  Album-API liefert höchstens 100 Einträge pro Antwort und verweist mit
+  `links.next` auf den Rest. Bisher wurde nur die erste Seite gelesen, neue Fotos
+  verdrängten deshalb alte aus dem Cache. Schlägt eine Folgeseite fehl, bleibt
+  der Cache wie bei jedem anderen Abruffehler unverändert. Ein Teil-Album
+  räumt nichts ab.
+
 ## [0.19.0] - 2026-11-02
 
 ### Geändert
