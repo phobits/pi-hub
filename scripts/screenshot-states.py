@@ -310,11 +310,14 @@ def _pi5_answer(variant: str) -> dict:
         "backup": {"state": "failed", "epoch": now - 5 * 3600, "result": "exit-code"},
         "update": {"state": "unknown", "epoch": now - 6 * 86400, "result": None},
         "travelog_backup": now - 3 * 86400,  # #29: "gestört · <Datum>" in its container row
+        "recordstore_backup": now - 86400,  # "gestern" — only if its row makes the cut
         "containers": [
             {"name": "pihole", "state": "running", "health": "healthy"},
             {"name": "spotipi", "state": "running", "health": "unhealthy"},
             {"name": "travelog-backup-1", "state": "running", "health": "unhealthy"},
             {"name": "travelog-travelog-1", "state": "exited", "health": "none"},
+            {"name": "recordstore-backup-1", "state": "running", "health": "healthy"},
+            {"name": "recordstore-recordstore-1", "state": "restarting", "health": "none"},
             *[{"name": f"svc-{i}", "state": "running", "health": "none"} for i in range(8)],
         ],
         "pihole": {

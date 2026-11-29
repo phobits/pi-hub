@@ -3366,17 +3366,23 @@
       list.append(pi5Row("Keine Container", ["", ""], "pi5-row--quiet"));
       return;
     }
-    // Problems first, so a cut list never hides the one that matters.
-    const rank = { bad: 0, warn: 1, "": 2 };
+    // Problems first, so a cut list never hides the one that matters; then the
+    // backup rows that carry a day (more than "läuft"), then the rest in
+    // Docker's order. Six containers on the pi5 do not fit PI5_MAX_ROWS.
+    const rank = { bad: 0, warn: 1, "": 3 };
     const rows = containers
-      .map((container, index) => ({ container, index, status: pi5ContainerStatus(container) }))
-      .sort((a, b) => rank[a.status[1]] - rank[b.status[1]] || a.index - b.index);
+      .map((container, index) => {
+        const project = PI5_BACKUP_CONTAINER.exec(container.name);
+        const field = project && PI5_BACKUP_STAMPS.get(project[1]);
+        const backupDay = field ? pi5Day(data[field], now) : "";
+        const status = pi5ContainerStatus(container);
+        const order = status[1] === "" && backupDay ? 2 : rank[status[1]];
+        return { container, index, status, backupDay, order };
+      })
+      .sort((a, b) => a.order - b.order || a.index - b.index);
     const shown = rows.length > PI5_MAX_ROWS ? rows.slice(0, PI5_MAX_ROWS - 1) : rows;
-    shown.forEach(({ container, status }) => {
+    shown.forEach(({ container, status, backupDay }) => {
       let [text, tone] = status;
-      const project = PI5_BACKUP_CONTAINER.exec(container.name);
-      const field = project && PI5_BACKUP_STAMPS.get(project[1]);
-      const backupDay = field ? pi5Day(data[field], now) : "";
       if (backupDay) {
         // Healthy: just the day. A problem keeps its word and colour, plus the day.
         text = tone ? `${text} · ${backupDay}` : backupDay;
