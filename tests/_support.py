@@ -141,7 +141,9 @@ class FakeHttpClient:
         headers: Mapping[str, str] | None = None,
         timeout: float | None = None,
         max_bytes: int | None = None,
+        retry: bool = True,
     ) -> HttpResponse:
+        self.last_retry = retry
         return self.request("GET", url, headers=headers, timeout=timeout, max_bytes=max_bytes)
 
     def post_form(
@@ -167,8 +169,11 @@ class FakeHttpClient:
         headers: Mapping[str, str] | None = None,
         timeout: float | None = None,
         max_bytes: int | None = None,
+        retry: bool = True,
     ) -> HttpResponse:
         import json as _json
+
+        self.last_retry = retry
 
         body = _json.dumps(payload).encode("utf-8")
         merged = {"Content-Type": "application/json", **(dict(headers) if headers else {})}

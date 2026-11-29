@@ -11,6 +11,16 @@ Commit einzeln aufzuführen.
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-11-29
+
+### Hinzugefügt
+- Platten-Screen: mit `RECORDSTORE_URL` (recordstore auf dem pi5) ein Wisch
+  nach dem letzten Screen. Groß ein Vorschlag „Was lege ich auf?“ (selten
+  Aufgelegtes kommt öfter), „Aufgelegt“ zählt im recordstore mit (nie auf
+  Discogs), „Anderer Vorschlag“, darunter die vier neuesten Platten zum
+  Antippen. Geladen nur, solange der Screen sichtbar ist, höchstens einmal pro
+  Minute; das große Cover verkleinert der Zero einmal auf 440 px und cacht es.
+
 ## [0.21.0] - 2026-11-29
 
 ### Geändert
@@ -830,7 +840,8 @@ Erste Version. Nie getaggt; entstanden zwischen dem 2026-04-08 und 2026-04-15.
   Abbruch bei abweichendem Bind.
 - `install-pi.sh` plus systemd-Units für Backend und Chromium-Kiosk.
 
-[Unreleased]: https://github.com/phobits/pi-hub/compare/v0.21.0...HEAD
+[Unreleased]: https://github.com/phobits/pi-hub/compare/v0.22.0...HEAD
+[0.22.0]: https://github.com/phobits/pi-hub/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/phobits/pi-hub/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/phobits/pi-hub/compare/v0.19.1...v0.20.0
 [0.19.1]: https://github.com/phobits/pi-hub/compare/v0.19.0...v0.19.1

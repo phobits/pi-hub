@@ -382,6 +382,35 @@
         </section>
       </div>
 
+      <!-- Platten: recordstore vom pi5. Immer im DOM, erreichbar nur mit
+           RECORDSTORE_URL (oder im Demo-Modus); /api/records nur, solange
+           der Screen sichtbar ist. -->
+      <div class="display-screen display-screen--records" id="screen-records" aria-hidden="true">
+        <section class="records" id="records" data-state="loading" aria-label="Plattensammlung">
+          <div class="records__message">
+            <div class="records__message-title" id="records-message-title">Platten werden geladen</div>
+            <div class="records__message-sub" id="records-message-sub"></div>
+          </div>
+          <div class="records__stage">
+            <div class="records__cover" id="records-cover"></div>
+          </div>
+          <div class="records__side">
+            <div class="records__meta" id="records-meta"></div>
+            <div class="records__ask">Was lege ich auf?</div>
+            <div class="records__artist" id="records-artist"></div>
+            <div class="records__title" id="records-title"></div>
+            <div class="records__detail" id="records-detail"></div>
+            <div class="records__actions">
+              <button type="button" class="records__button records__button--primary" id="records-played">Aufgelegt</button>
+              <button type="button" class="records__button" id="records-next">Anderer Vorschlag</button>
+            </div>
+            <div class="records__note" id="records-note" aria-live="polite"></div>
+            <div class="records__recent-label">Neu im Regal</div>
+            <div class="records__recent" id="records-recent"></div>
+          </div>
+        </section>
+      </div>
+
     </div>
 
     <!-- Ticket #2/#3: quick sheet. Swipe up from anywhere or tap the grip. -->

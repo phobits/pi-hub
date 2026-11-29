@@ -92,8 +92,9 @@ class HttpClient:
         headers: Mapping[str, str] | None = None,
         timeout: float | None = None,
         max_bytes: int | None = None,
+        retry: bool = True,
     ) -> HttpResponse:
-        return self.request("GET", url, headers=headers, timeout=timeout, max_bytes=max_bytes)
+        return self.request("GET", url, headers=headers, timeout=timeout, max_bytes=max_bytes, retry=retry)
 
     def post_form(
         self,
@@ -126,6 +127,7 @@ class HttpClient:
         headers: Mapping[str, str] | None = None,
         timeout: float | None = None,
         max_bytes: int | None = None,
+        retry: bool = True,
     ) -> HttpResponse:
         body = _json.dumps(payload).encode("utf-8")
         merged = {
@@ -139,6 +141,7 @@ class HttpClient:
             headers=merged,
             timeout=timeout,
             max_bytes=max_bytes,
+            retry=retry,
         )
 
     def request(
@@ -150,7 +153,11 @@ class HttpClient:
         headers: Mapping[str, str] | None = None,
         timeout: float | None = None,
         max_bytes: int | None = None,
+        retry: bool = True,
     ) -> HttpResponse:
+        """``retry=False``: genau ein Versuch auf frischer Verbindung — für
+        Schreibaufrufe, die ein zweites Mal nicht dasselbe bedeuten (ein
+        wiederholtes POST nach verlorener Antwort zählt doppelt)."""
         parsed = urllib.parse.urlsplit(url)
         scheme = parsed.scheme or "https"
         if scheme not in {"http", "https"}:
@@ -178,6 +185,8 @@ class HttpClient:
         host_conn = self._get_host_connection(scheme, host, port)
 
         with host_conn.lock:
+            if not retry:  # keine alte Keep-alive-Verbindung, die beim ersten Versuch bricht
+                self._drop_connection(host_conn)
             attempts = 0
             while True:
                 attempts += 1
@@ -203,7 +212,7 @@ class HttpClient:
                     OSError,
                 ) as exc:
                     self._drop_connection(host_conn)
-                    if attempts >= 2:
+                    if attempts >= (2 if retry else 1):
                         raise HttpError(f"{method} {url} failed: {exc}") from exc
 
     def close(self) -> None:

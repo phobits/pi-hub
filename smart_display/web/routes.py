@@ -71,6 +71,11 @@ def _pi5_enabled(services: dict) -> bool:
     return bool(provider is not None and provider.enabled)
 
 
+def _records_enabled(services: dict) -> bool:
+    provider = services.get("recordstore")
+    return bool(provider is not None and provider.enabled)
+
+
 def _transit_ui(services: dict) -> dict | None:
     provider = services.get("transit")
     return provider.ui_config() if provider is not None else None
@@ -147,6 +152,7 @@ def create_blueprint() -> Blueprint:
                 "allow_shutdown": bool(config.app.allow_shutdown),
                 "state_etag": state_etag,
                 "pi5_enabled": _pi5_enabled(services),
+                "records_enabled": _records_enabled(services),
                 "transit": _transit_ui(services),
             },
             initial_state=state,
@@ -340,6 +346,52 @@ def create_blueprint() -> Blueprint:
         if provider is None:
             return jsonify({"status": "disabled", "updated_at": None, "message": "", "data": None})
         return jsonify(provider.status())
+
+    @blueprint.get("/api/records")
+    @local_only
+    def records_status():
+        """Platten-Screen: Zahl, neueste Platten, ein Vorschlag. Gepollt nur,
+        solange der Screen sichtbar ist; der recordstore wird höchstens
+        einmal pro Minute gefragt."""
+        services = current_app.extensions["smart_display"]
+        provider = services.get("recordstore")
+        if provider is None:
+            return jsonify({"status": "disabled", "updated_at": None, "message": "", "data": None})
+        return jsonify(provider.status())
+
+    @blueprint.get("/api/records/pick")
+    @local_only
+    def records_pick():
+        """Anderer Vorschlag aus den schon geladenen Platten, ohne Abruf."""
+        provider = current_app.extensions["smart_display"].get("recordstore")
+        if provider is None or not provider.enabled:
+            return jsonify({"ok": False, "message": "Plattensammlung nicht eingerichtet."}), 404
+        exclude = request.args.get("not", type=int)
+        return jsonify({"ok": True, "pick": provider.pick(exclude)})
+
+    @blueprint.post("/api/records/<int:rid>/played")
+    @local_only
+    def records_played(rid: int):
+        """„Aufgelegt“: zählt im recordstore mit (lokal dort, nie Discogs)."""
+        provider = current_app.extensions["smart_display"].get("recordstore")
+        if provider is None or not provider.enabled:
+            return jsonify({"ok": False, "message": "Plattensammlung nicht eingerichtet."}), 404
+        result = provider.play(rid)
+        return jsonify(result), 200 if result["ok"] else 502
+
+    @blueprint.get("/media/records/<int:rid>.jpg")
+    @local_only
+    def records_cover(rid: int):
+        """Cover über den Zero statt direkt vom pi5: die Seite lädt nur von
+        sich selbst, und das große Cover ist hier auf 440 px verkleinert."""
+        provider = current_app.extensions["smart_display"].get("recordstore")
+        large = request.args.get("size") == "l"
+        data = provider.cover(rid, large) if provider is not None else None
+        if data is None:
+            return ("", 404)
+        response = current_app.response_class(data, mimetype="image/jpeg")
+        response.headers["Cache-Control"] = "public, max-age=604800"
+        return response
 
     @blueprint.get("/api/transit")
     @local_only

@@ -111,6 +111,15 @@ class Pi5StatusConfig:
 
 
 @dataclass(slots=True)
+class RecordstoreConfig:
+    # Platten-Screen: Basis-URL des recordstore auf dem pi5 (z. B.
+    # http://192.168.178.199:8095). Leer = kein Platten-Screen. Gelesen nur,
+    # solange der Screen sichtbar ist.
+    url: str = ""
+    timeout_seconds: int = 3
+
+
+@dataclass(slots=True)
 class TransitStop:
     # #27: one line at one stop of the Linz AG EFA. ``stop_id`` is the EFA
     # stop id (stopfinder ``stateless``), ``line`` the public line number as
@@ -154,6 +163,7 @@ class AppConfig:
     screensaver: ScreensaverConfig
     refresh_intervals: RefreshIntervalsConfig
     pi5_status: Pi5StatusConfig = field(default_factory=Pi5StatusConfig)
+    recordstore: RecordstoreConfig = field(default_factory=RecordstoreConfig)
     transit: TransitConfig = field(default_factory=TransitConfig)
 
     @property
@@ -325,6 +335,7 @@ def load_config_from_mapping(
             ),
         ),
         pi5_status=_pi5_status_config(mapping.get("pi5_status") or {}),
+        recordstore=_recordstore_config(mapping.get("recordstore") or {}),
         transit=_transit_config(mapping.get("transit") or {}),
     )
 
@@ -338,6 +349,19 @@ def _pi5_status_config(section: dict[str, Any]) -> Pi5StatusConfig:
     except (TypeError, ValueError):
         timeout = default.timeout_seconds
     return Pi5StatusConfig(
+        url=str(section.get("url", "") or "").strip(),
+        timeout_seconds=timeout if timeout > 0 else default.timeout_seconds,
+    )
+
+
+def _recordstore_config(section: dict[str, Any]) -> RecordstoreConfig:
+    # Wie beim pi5-Screen: ein optionaler Screen verhindert nie den Start.
+    default = RecordstoreConfig()
+    try:
+        timeout = int(section.get("timeout_seconds", default.timeout_seconds))
+    except (TypeError, ValueError):
+        timeout = default.timeout_seconds
+    return RecordstoreConfig(
         url=str(section.get("url", "") or "").strip(),
         timeout_seconds=timeout if timeout > 0 else default.timeout_seconds,
     )
@@ -594,6 +618,8 @@ def _apply_env_overrides(config: dict[str, Any], env: dict[str, str]) -> None:
         "REFRESH_WEATHER_WARNINGS_SECONDS": ("refresh_intervals", "weather_warnings_seconds"),
         "PI5_STATUS_URL": ("pi5_status", "url"),
         "PI5_STATUS_TIMEOUT_SECONDS": ("pi5_status", "timeout_seconds"),
+        "RECORDSTORE_URL": ("recordstore", "url"),
+        "RECORDSTORE_TIMEOUT_SECONDS": ("recordstore", "timeout_seconds"),
         "TRANSIT_STOPS": ("transit", "stops"),
         "TRANSIT_WINDOW": ("transit", "window"),
         "TRANSIT_DAYS": ("transit", "days"),

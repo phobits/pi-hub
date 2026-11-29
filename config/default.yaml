@@ -65,6 +65,10 @@
     "url": "",
     "timeout_seconds": 2
   },
+  "recordstore": {
+    "url": "",
+    "timeout_seconds": 3
+  },
   "transit": {
     "stops": [],
     "window": "06:00-10:00",

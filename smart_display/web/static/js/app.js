@@ -35,6 +35,9 @@
   const SCREEN_TRANSITION_MS = 220;
   const QUEUE_REFRESH_MS = 30_000;
   const PI5_REFRESH_MS = 30_000;
+  // Platten-Screen: der Server fragt den recordstore höchstens einmal pro Minute.
+  const RECORDS_REFRESH_MS = 60_000;
+  const RECORDS_RECENT = 4;
   // #25: the services card has 7 rows — power, backup, update, then at most
   // this many containers (a cut list ends in "+N weitere").
   const PI5_MAX_ROWS = 4;
@@ -758,6 +761,19 @@
     spotifyScreen: document.getElementById("screen-spotify"),
     weatherScreen: document.getElementById("screen-weather"),
     pi5Screen: document.getElementById("screen-pi5"),
+    recordsScreen: document.getElementById("screen-records"),
+    records: document.getElementById("records"),
+    recordsMessageTitle: document.getElementById("records-message-title"),
+    recordsMessageSub: document.getElementById("records-message-sub"),
+    recordsCover: document.getElementById("records-cover"),
+    recordsMeta: document.getElementById("records-meta"),
+    recordsArtist: document.getElementById("records-artist"),
+    recordsTitle: document.getElementById("records-title"),
+    recordsDetail: document.getElementById("records-detail"),
+    recordsPlayed: document.getElementById("records-played"),
+    recordsNext: document.getElementById("records-next"),
+    recordsNote: document.getElementById("records-note"),
+    recordsRecent: document.getElementById("records-recent"),
     pi5Detail: document.getElementById("pi5-detail"),
     pi5Host: document.getElementById("pi5-host"),
     pi5Meta: document.getElementById("pi5-meta"),
@@ -3179,9 +3195,9 @@
   // #22: the screens in a line. A swipe moves one step and stops at either
   // end — there is no wrap from the last screen back to home. #24: the pi5
   // screen comes last and exists only when the backend can reach a pi5.
-  const SCREEN_ORDER = config.pi5_enabled
-    ? ["home", "spotify", "weather", "pi5"]
-    : ["home", "spotify", "weather"];
+  const SCREEN_ORDER = ["home", "spotify", "weather"]
+    .concat(config.pi5_enabled ? ["pi5"] : [])
+    .concat(config.records_enabled ? ["records"] : []);
 
   // ---- #24: pi5 screen ------------------------------------------------------
   // pistatus from the pi5, fetched by the backend at most every 10 s. The
@@ -3604,6 +3620,177 @@
     pi5RefreshTimer = window.setInterval(loadPi5Status, PI5_REFRESH_MS);
   }
 
+  // ---- Platten-Screen (recordstore) -------------------------------------------
+  // Ein Vorschlag groß, „Aufgelegt“ zählt im recordstore mit (nie Discogs),
+  // „Anderer Vorschlag“ fragt nur den lokalen Server. Gerendert wird nur bei
+  // geänderten Daten; nichts bewegt sich.
+  let recordsTimer = null;
+  let recordsInFlight = false;
+  let recordsResult = null;
+  let recordsPick = null;
+  let recordsRenderedKey = "";
+  let recordsNoteTimer = null;
+  let recordsPlayedLock = null; // Platte, deren „Aufgelegt“ gerade gezählt wurde
+
+  function recordsCoverNode(record, large) {
+    if (record.cover) {
+      const img = document.createElement("img");
+      img.alt = "";
+      img.decoding = "async";
+      img.src = `/media/records/${record.id}.jpg${large ? "?size=l" : ""}`;
+      // Kein Cover vom pi5 (gelöscht, weg): ruhige Fläche statt Bruch-Symbol.
+      img.addEventListener("error", () => img.replaceWith(recordsBlank(record)), { once: true });
+      return img;
+    }
+    return recordsBlank(record);
+  }
+
+  function recordsBlank(record) {
+    const node = document.createElement("div");
+    node.className = "records__blank";
+    node.style.background = record.color || "";
+    node.textContent = record.artist || "";
+    return node;
+  }
+
+  function recordsPlays(n) {
+    if (!n) return "noch nie aufgelegt";
+    return n === 1 ? "einmal aufgelegt" : `${n}× aufgelegt`;
+  }
+
+  function setRecordsNote(text, tone) {
+    window.clearTimeout(recordsNoteTimer);
+    nodes.recordsNote.textContent = text;
+    nodes.recordsNote.dataset.tone = tone || "";
+    if (text) {
+      recordsNoteTimer = window.setTimeout(() => setRecordsNote(""), 6000);
+    } else if (recordsPlayedLock !== null) {
+      recordsPlayedLock = null;
+      nodes.recordsPlayed.disabled = !recordsPick;
+    }
+  }
+
+  function renderRecordsPick() {
+    const pick = recordsPick;
+    nodes.recordsCover.replaceChildren(pick ? recordsCoverNode(pick, true) : "");
+    nodes.recordsArtist.textContent = pick ? pick.artist : "";
+    nodes.recordsTitle.textContent = pick ? pick.title : "";
+    nodes.recordsDetail.textContent = pick
+      ? [pick.year, recordsPlays(pick.plays)].filter(Boolean).join(" · ")
+      : "";
+    const hex = pick && /^#[0-9a-f]{6}$/i.test(pick.color || "") ? pick.color : null;
+    nodes.records.style.setProperty("--record-glow", hex
+      ? `rgba(${parseInt(hex.slice(1, 3), 16)}, ${parseInt(hex.slice(3, 5), 16)}, ${parseInt(hex.slice(5, 7), 16)}, 0.22)`
+      : "transparent");
+    nodes.recordsPlayed.disabled = !pick || (recordsPlayedLock !== null && recordsPlayedLock === pick.id);
+    nodes.recordsNext.disabled = !pick;
+  }
+
+  function renderRecords() {
+    const result = recordsResult;
+    const data = result && result.data;
+    const state = !result ? "loading" : data ? (result.status === "stale" ? "stale" : "ok") : data === null && result.status === "ok" ? "empty" : "error";
+    // Ohne den Vorschlag: der wechselt nur auf Tipp, nicht mit jedem Abruf.
+    const key = JSON.stringify([
+      state, result && result.updated_at, data && data.count,
+      data && (data.recent || []).map((r) => [r.id, r.cover, r.color]),
+    ]);
+    if (key === recordsRenderedKey) return;
+    recordsRenderedKey = key;
+    nodes.records.dataset.state = data && data.count === 0 ? "empty" : state;
+    if (!data) {
+      nodes.recordsMessageTitle.textContent = state === "loading" ? "Platten werden geladen" : "Plattensammlung nicht erreichbar";
+      const stamp = result && formatStamp(result.updated_at);
+      nodes.recordsMessageSub.textContent = stamp ? `zuletzt ${stamp}` : "";
+      return;
+    }
+    if (data.count === 0) {
+      nodes.recordsMessageTitle.textContent = "Noch keine Platten";
+      nodes.recordsMessageSub.textContent = "Der recordstore hat noch nichts von Discogs geholt.";
+      return;
+    }
+    const count = `${data.count.toLocaleString(LOCALE)} ${data.count === 1 ? "Platte" : "Platten"}`;
+    nodes.recordsMeta.textContent = state === "stale"
+      ? `${count} · nicht erreichbar · Stand ${formatStamp(result.updated_at)}`
+      : count;
+    if (!recordsPick && data.pick) recordsPick = data.pick;
+    renderRecordsPick();
+    nodes.recordsRecent.replaceChildren(...(data.recent || []).slice(0, RECORDS_RECENT).map((record) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "records__tile";
+      button.setAttribute("aria-label", `${record.artist} – ${record.title}`);
+      button.append(recordsCoverNode(record, false));
+      button.addEventListener("click", () => {
+        recordsPick = record;
+        renderRecordsPick();
+        setRecordsNote("");
+      });
+      return button;
+    }));
+  }
+
+  async function loadRecords() {
+    if (activeScreen !== "records" || screensaverActive || recordsInFlight) return;
+    recordsInFlight = true;
+    try {
+      const result = await fetchJson("/api/records");
+      if (result && typeof result.status === "string") {
+        recordsResult = result;
+      } else {
+        // Der lokale Dienst antwortet nicht — nicht dem pi5 anlasten: Daten
+        // bleiben mit ihrem Alter stehen (Bernstein), ohne Daten „nicht erreichbar“.
+        recordsResult = recordsResult && recordsResult.data
+          ? { ...recordsResult, status: "stale" }
+          : { status: "error", data: null, updated_at: null };
+      }
+      if (activeScreen === "records") renderRecords();
+    } finally {
+      recordsInFlight = false;
+    }
+  }
+
+  async function nextRecord() {
+    const result = await fetchJson(`/api/records/pick${recordsPick ? `?not=${recordsPick.id}` : ""}`);
+    if (result && result.pick) {
+      recordsPick = result.pick;
+      renderRecordsPick();
+      setRecordsNote("");
+    }
+  }
+
+  async function markRecordPlayed() {
+    const pick = recordsPick;
+    if (!pick) return;
+    nodes.recordsPlayed.disabled = true;
+    const result = await postAction(`/api/records/${pick.id}/played`);
+    if (result.ok) {
+      pick.plays = (pick.plays || 0) + 1;
+      if (recordsPick === pick) renderRecordsPick();
+      // Ein zweiter Tipp gleich danach wäre ein zweites Mal Hören: der Knopf
+      // bleibt aus, bis der Hinweis verschwindet oder ein anderer Vorschlag kommt.
+      nodes.recordsPlayed.disabled = true;
+      recordsPlayedLock = pick.id;
+      setRecordsNote("Viel Spaß beim Hören.", "ok");
+    } else {
+      nodes.recordsPlayed.disabled = false;
+      setRecordsNote(result.message || "Nicht gespeichert.", "warn");
+    }
+  }
+
+  function stopRecordsRefresh() {
+    window.clearInterval(recordsTimer);
+    recordsTimer = null;
+  }
+
+  function startRecordsRefresh() {
+    stopRecordsRefresh();
+    if (activeScreen !== "records" || screensaverActive) return;
+    renderRecords();
+    loadRecords();
+    recordsTimer = window.setInterval(loadRecords, RECORDS_REFRESH_MS);
+  }
+
   // ---- #27: departures --------------------------------------------------------
   // One row per stop under the agenda on the configured days, each inside its
   // own window: line, stop, the next departures as "6′ · 26′ · 49′" (from
@@ -3818,6 +4005,7 @@
       [nodes.spotifyScreen, "spotify"],
       [nodes.weatherScreen, "weather"],
       [nodes.pi5Screen, "pi5"],
+      [nodes.recordsScreen, "records"],
     ].forEach(([screen, name]) => {
       const selected = name === target;
       screen.classList.toggle("is-active", selected);
@@ -3844,6 +4032,10 @@
       stopAnalogSecondTick();
       stopQueueRefresh();
       startPi5Refresh();
+    } else if (target === "records") {
+      stopAnalogSecondTick();
+      stopQueueRefresh();
+      startRecordsRefresh();
     } else {
       stopQueueRefresh();
       applyWatchFace(document.body.getAttribute("data-watch-face") || "flip");
@@ -3853,6 +4045,9 @@
     }
     if (target !== "pi5") {
       stopPi5Refresh();
+    }
+    if (target !== "records") {
+      stopRecordsRefresh();
     }
     syncTransit();
     // Both progress renderers are gated on the visible screen, so repaint the
@@ -5187,6 +5382,8 @@
     if (nodes.screenStage) {
       nodes.spotifyScreen.setAttribute("inert", "");
       nodes.weatherScreen.setAttribute("inert", "");
+      nodes.recordsPlayed.addEventListener("click", markRecordPlayed);
+      nodes.recordsNext.addEventListener("click", nextRecord);
       createGestureTracker(nodes.screenStage, {
         onBegin: beginPageSwipe,
         onFinish: finishPageSwipe,

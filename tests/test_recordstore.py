@@ -1,0 +1,277 @@
+from __future__ import annotations
+
+import io
+import random
+import tempfile
+import unittest
+from dataclasses import replace
+from pathlib import Path
+
+from flask import Flask
+from PIL import Image
+
+from smart_display.config import RecordstoreConfig, load_config
+from smart_display.http_client import HttpError
+from smart_display.providers.recordstore import (
+    CACHE_TTL_SECONDS,
+    LARGE_PX,
+    STALE_MAX_AGE_SECONDS,
+    RecordstoreProvider,
+)
+from smart_display.web.routes import create_blueprint
+from tests._support import FakeClock, FakeHttpClient, make_app_config, make_blueprint_app, make_state_store
+
+BASE = "http://192.168.178.199:8095"
+LIST = f"{BASE}/api/records"
+
+# Form wie recordstores /api/records (gekürzt auf die gelesenen Felder).
+RECORDS = [
+    {"id": 1, "artist": "Grossstadtgeflüster", "title": "Das Über-Icke", "year": 2024, "color": "#c8e64a",
+     "cover": True, "added": "2026-11-20T10:00:00+01:00", "plays": 3},
+    {"id": 2, "artist": "Delay", "title": "Fünf", "year": None, "color": "nope", "cover": False,
+     "added": "2026-11-28T10:00:00+01:00", "plays": 0},
+    {"id": 3, "artist": "A", "title": "B", "year": 1977, "color": None, "cover": True,
+     "added": "2026-10-01T10:00:00+01:00", "plays": 0},
+    {"id": True, "artist": "kaputt"},
+    "junk",
+]
+
+
+def _jpeg(size: int) -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", (size, size), (200, 40, 40)).save(out, "JPEG")
+    return out.getvalue()
+
+
+class RecordstoreProviderTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.clock = FakeClock()
+        self.http = FakeHttpClient()
+        base = make_app_config(Path(self._tmp.name))
+        self.config = replace(base, recordstore=RecordstoreConfig(url=BASE + "/", timeout_seconds=3))
+
+    def _provider(self, config=None) -> RecordstoreProvider:
+        return RecordstoreProvider(
+            config or self.config,
+            http_client=self.http,
+            monotonic=self.clock.monotonic,
+            utcnow=self.clock.now,
+            rng=random.Random(1),
+        )
+
+    def test_view_counts_newest_first_and_drops_junk(self) -> None:
+        self.http.add_response("GET", LIST, body=RECORDS)
+        result = self._provider().status()
+        self.assertEqual(result["status"], "ok")
+        data = result["data"]
+        self.assertEqual(data["count"], 3)
+        self.assertEqual([r["id"] for r in data["recent"]], [2, 1, 3])  # RECENT = 4, nur 3 gültige
+        self.assertIsNone(data["recent"][0]["color"])  # „nope“ ist keine Farbe
+        self.assertIn(data["pick"]["id"], {1, 2, 3})
+
+    def test_cached_within_ttl_then_stale_then_error(self) -> None:
+        provider = self._provider()
+        self.http.add_response("GET", LIST, body=RECORDS)
+        provider.status()
+        self.http.add_error("GET", LIST, HttpError("weg"))
+        self.clock.advance(CACHE_TTL_SECONDS - 1)
+        self.assertEqual(provider.status()["status"], "ok")
+        self.clock.advance(2)
+        stale = provider.status()
+        self.assertEqual(stale["status"], "stale")
+        self.assertEqual(stale["data"]["count"], 3)
+        self.clock.advance(STALE_MAX_AGE_SECONDS)
+        gone = provider.status()
+        self.assertEqual(gone["status"], "error")
+        self.assertIsNone(gone["data"])
+        self.assertIsNotNone(gone["updated_at"])  # „zuletzt …“
+
+    def test_not_a_list_is_an_error(self) -> None:
+        self.http.add_response("GET", LIST, body={"error": "x"})
+        self.assertEqual(self._provider().status()["status"], "error")
+
+    def test_pick_avoids_current_and_prefers_rarely_played(self) -> None:
+        self.http.add_response("GET", LIST, body=RECORDS)
+        provider = self._provider()
+        provider.status()
+        picks = [provider.pick(exclude=2)["id"] for _ in range(400)]
+        self.assertNotIn(2, picks)
+        self.assertGreater(picks.count(3), picks.count(1))  # 0× vor 3× aufgelegt
+
+    def test_play_posts_and_counts_locally(self) -> None:
+        self.http.add_response("GET", LIST, body=RECORDS)
+        self.http.add_response("POST", f"{BASE}/api/records/1/plays", status=201, body={"id": 7})
+        provider = self._provider()
+        provider.status()
+        self.assertEqual(provider.play(1), {"ok": True, "message": ""})
+        # sofort im Vorschlags-Pool gezählt, und der nächste Abruf holt neu (Zähler geändert)
+        self.assertEqual(next(r for r in provider._good if r["id"] == 1)["plays"], 4)
+        gets = sum(1 for c in self.http.calls if c.method == "GET")
+        provider.status()
+        self.assertEqual(sum(1 for c in self.http.calls if c.method == "GET"), gets + 1)
+        self.http.add_response("POST", f"{BASE}/api/records/9/plays", status=404, body={"error": "x"})
+        self.assertFalse(provider.play(9)["ok"])
+        self.http.add_error("POST", f"{BASE}/api/records/5/plays", HttpError("weg"))
+        self.assertEqual(provider.play(5)["message"], "recordstore nicht erreichbar.")
+
+    def test_large_cover_is_shrunk_and_cached(self) -> None:
+        self.http.add_response("GET", f"{BASE}/covers/1.jpg", body=_jpeg(1200))
+        provider = self._provider()
+        data = provider.cover(1, large=True)
+        with Image.open(io.BytesIO(data)) as image:
+            self.assertEqual(image.size, (LARGE_PX, LARGE_PX))
+        self.http.add_error("GET", f"{BASE}/covers/1.jpg", HttpError("weg"))
+        self.assertEqual(provider.cover(1, large=True), data)  # aus dem Cache
+
+    def test_small_cover_passes_through_and_failures_are_none(self) -> None:
+        small = _jpeg(320)
+        self.http.add_response("GET", f"{BASE}/covers/1-s.jpg", body=small)
+        self.http.add_response("GET", f"{BASE}/covers/2-s.jpg", status=404, body=b"")
+        self.http.add_response("GET", f"{BASE}/covers/3.jpg", body=b"kein bild")
+        provider = self._provider()
+        self.assertEqual(provider.cover(1, large=False), small)
+        self.assertIsNone(provider.cover(2, large=False))
+        self.assertIsNone(provider.cover(3, large=True))
+
+    def test_disabled_without_url_and_demo_without_network(self) -> None:
+        base = make_app_config(Path(self._tmp.name))
+        self.assertEqual(self._provider(base).status()["status"], "disabled")
+        demo = replace(base, app=replace(base.app, demo_mode=True))
+        provider = self._provider(demo)
+        result = provider.status()
+        self.assertEqual(result["status"], "ok")
+        self.assertGreater(result["data"]["count"], 4)
+        self.assertTrue(provider.play(result["data"]["pick"]["id"])["ok"])
+        self.assertEqual(self.http.calls, [])
+
+
+class _StubRecords:
+    enabled = True
+
+    def __init__(self) -> None:
+        self.played: list[int] = []
+
+    def status(self):
+        return {"status": "ok", "updated_at": None, "message": "", "data": {"count": 1}}
+
+    def pick(self, exclude=None):
+        return {"id": 5, "not": exclude}
+
+    def play(self, rid):
+        self.played.append(rid)
+        return {"ok": rid != 9, "message": ""}
+
+    def cover(self, rid, large):
+        return b"jpeg" if rid == 1 else None
+
+
+class RecordsRouteTest(unittest.TestCase):
+    def _client(self, services_extra):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        app = Flask(__name__)
+        app.extensions["smart_display"] = {
+            "config": make_app_config(Path(tmp.name)),
+            "state_store": make_state_store(Path(tmp.name)),
+            **services_extra,
+        }
+        app.register_blueprint(create_blueprint())
+        return app.test_client()
+
+    def test_routes(self) -> None:
+        stub = _StubRecords()
+        client = self._client({"recordstore": stub})
+        local = {"REMOTE_ADDR": "127.0.0.1"}
+        self.assertEqual(client.get("/api/records", environ_overrides=local).get_json()["data"], {"count": 1})
+        self.assertEqual(client.get("/api/records/pick?not=3", environ_overrides=local).get_json()["pick"],
+                         {"id": 5, "not": 3})
+        self.assertEqual(client.post("/api/records/4/played", environ_overrides=local).status_code, 200)
+        self.assertEqual(client.post("/api/records/9/played", environ_overrides=local).status_code, 502)
+        self.assertEqual(stub.played, [4, 9])
+        cover = client.get("/media/records/1.jpg?size=l", environ_overrides=local)
+        self.assertEqual((cover.status_code, cover.mimetype, cover.data), (200, "image/jpeg", b"jpeg"))
+        self.assertEqual(client.get("/media/records/2.jpg", environ_overrides=local).status_code, 404)
+
+    def test_routes_are_local_only(self) -> None:
+        stub = _StubRecords()
+        client = self._client({"recordstore": stub})
+        remote = {"REMOTE_ADDR": "192.168.178.40"}
+        self.assertEqual(client.get("/api/records", environ_overrides=remote).status_code, 403)
+        self.assertEqual(client.post("/api/records/4/played", environ_overrides=remote).status_code, 403)
+        self.assertEqual(stub.played, [])
+
+    def test_without_provider(self) -> None:
+        client = self._client({})
+        local = {"REMOTE_ADDR": "127.0.0.1"}
+        self.assertEqual(client.get("/api/records", environ_overrides=local).get_json()["status"], "disabled")
+        self.assertEqual(client.post("/api/records/4/played", environ_overrides=local).status_code, 404)
+        disabled = _StubRecords()
+        disabled.enabled = False
+        off = self._client({"recordstore": disabled})
+        self.assertEqual(off.post("/api/records/4/played", environ_overrides=local).status_code, 404)
+        self.assertEqual(disabled.played, [])
+
+    def test_page_tells_the_frontend_whether_the_screen_exists(self) -> None:
+        for services, expected in (({}, False), ({"recordstore": _StubRecords()}, True)):
+            with self.subTest(expected=expected):
+                tmp = tempfile.TemporaryDirectory()
+                self.addCleanup(tmp.cleanup)
+                app = make_blueprint_app(Path(tmp.name))
+                app.extensions["smart_display"].update(services)
+                html = app.test_client().get("/").get_data(as_text=True)
+                self.assertIn(f'"records_enabled": {"true" if expected else "false"}', html)
+
+
+class RecordstoreConfigTest(unittest.TestCase):
+    def test_env_and_broken_timeout(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            (root / "config").mkdir()
+            (root / "config" / "default.yaml").write_text("{}", encoding="utf-8")
+            self.assertEqual(load_config(env={}, dotenv_path=None, root_dir=root).recordstore, RecordstoreConfig())
+            config = load_config(env={"RECORDSTORE_URL": f" {BASE} ", "RECORDSTORE_TIMEOUT_SECONDS": "5"},
+                                 dotenv_path=None, root_dir=root)
+            self.assertEqual(config.recordstore, RecordstoreConfig(url=BASE, timeout_seconds=5))
+            for raw in ("", "bald", "0"):
+                broken = load_config(env={"RECORDSTORE_TIMEOUT_SECONDS": raw}, dotenv_path=None, root_dir=root)
+                self.assertEqual(broken.recordstore.timeout_seconds, 3)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class RecordstoreReviewFixesTest(RecordstoreProviderTest):
+    """Doppelzählung, toter pi5, stabiler Vorschlag (Review vor v0.22.0)."""
+
+    def test_play_is_sent_exactly_once(self) -> None:
+        self.http.add_response("POST", f"{BASE}/api/records/1/plays", status=201, body={"id": 7})
+        self._provider().play(1)
+        self.assertIs(self.http.last_retry, False)
+
+    def test_pick_is_stable_until_the_next_fetch(self) -> None:
+        self.http.add_response("GET", LIST, body=RECORDS)
+        provider = self._provider()
+        picks = {provider.status()["data"]["pick"]["id"] for _ in range(30)}
+        self.assertEqual(len(picks), 1)
+
+    def test_dead_pi5_is_not_asked_again_for_a_minute(self) -> None:
+        self.http.add_error("GET", f"{BASE}/covers/1-s.jpg", HttpError("timeout"))
+        provider = self._provider()
+        self.assertIsNone(provider.cover(1, large=False))
+        calls = len(self.http.calls)
+        self.assertIsNone(provider.cover(2, large=False))  # gar nicht erst gefragt
+        self.assertEqual(provider.status()["status"], "error")
+        self.assertEqual(len(self.http.calls), calls)
+        self.clock.advance(61)
+        self.http.add_response("GET", LIST, body=RECORDS)
+        self.assertEqual(provider.status()["status"], "ok")
+
+    def test_demo_pick_knows_new_plays(self) -> None:
+        base = make_app_config(Path(self._tmp.name))
+        provider = self._provider(replace(base, app=replace(base.app, demo_mode=True)))
+        provider.play(9000007)
+        lumen = [p for p in (provider.pick() for _ in range(300)) if p["id"] == 9000007]
+        self.assertTrue(lumen and lumen[0]["plays"] == 1)
