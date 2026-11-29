@@ -60,6 +60,7 @@ DEMO_STATUS: dict[str, Any] = {
     "backup": {"state": "ok", "epoch": None, "result": None},
     "update": {"state": "unknown", "epoch": None, "result": None},
     "travelog_backup": None,
+    "recordstore_backup": None,
     "pihole": {
         "blocking": "enabled",
         "total": 71_509,
@@ -79,7 +80,9 @@ DEMO_STATUS: dict[str, Any] = {
     "containers": [
         {"name": "pihole", "state": "running", "health": "healthy"},
         {"name": "travelog-backup-1", "state": "running", "health": "healthy"},
+        {"name": "recordstore-backup-1", "state": "running", "health": "healthy"},
         {"name": "travelog-travelog-1", "state": "running", "health": "healthy"},
+        {"name": "recordstore-recordstore-1", "state": "running", "health": "healthy"},
         {"name": "spotipi", "state": "running", "health": "healthy"},
     ],
 }
@@ -188,8 +191,9 @@ def normalize_status(payload: Any) -> dict[str, Any] | None:
         "disk": _usage(payload.get("disk")),
         "backup": _run(payload.get("backup")),
         "update": _run(payload.get("update")),
-        # #29: newest travelog backup (file mtime); None = none found or an old pistatus
+        # #29: newest travelog/recordstore backup (file mtime); None = none found or an older pistatus
         "travelog_backup": _int(payload.get("travelog_backup")),
+        "recordstore_backup": _int(payload.get("recordstore_backup")),
         "pihole": _pihole(payload.get("pihole")),
         "containers": containers,
     }
@@ -201,6 +205,7 @@ def _demo_status(now: datetime) -> dict[str, Any]:
     data["backup"] = {"state": "ok", "epoch": epoch - 3 * 3600, "result": None}
     data["update"] = {"state": "unknown", "epoch": epoch - 6 * 86400, "result": None}
     data["travelog_backup"] = epoch - 4 * 3600
+    data["recordstore_backup"] = epoch - 4 * 3600 + 600
     return data
 
 

@@ -3345,12 +3345,17 @@
     return row;
   }
 
-  // #29: the travelog backup container sleeps between runs, so it always
-  // "läuft" — its row shows the day of the newest backup instead (pistatus
-  // `travelog_backup`). Compose names it <project>-backup-<n>.
-  const PI5_TRAVELOG_BACKUP = /^travelog[-_]backup([-_]\d+)?$/;
+  // #29: a backup container sleeps between runs, so it always "läuft" — its
+  // row shows the day of the newest backup instead (pistatus
+  // `<project>_backup`). Compose names it <project>-backup-<n>.
+  const PI5_BACKUP_CONTAINER = /^([a-z]+)[-_]backup(?:[-_]\d+)?$/;
+  const PI5_BACKUP_STAMPS = new Map([
+    ["travelog", "travelog_backup"],
+    ["recordstore", "recordstore_backup"],
+  ]);
 
-  function renderPi5Containers(containers, travelogBackup, now) {
+  function renderPi5Containers(data) {
+    const { containers, now } = data;
     const list = nodes.pi5Containers;
     list.replaceChildren();
     if (!Array.isArray(containers)) {
@@ -3367,10 +3372,12 @@
       .map((container, index) => ({ container, index, status: pi5ContainerStatus(container) }))
       .sort((a, b) => rank[a.status[1]] - rank[b.status[1]] || a.index - b.index);
     const shown = rows.length > PI5_MAX_ROWS ? rows.slice(0, PI5_MAX_ROWS - 1) : rows;
-    const backupDay = pi5Day(travelogBackup, now);
     shown.forEach(({ container, status }) => {
       let [text, tone] = status;
-      if (backupDay && PI5_TRAVELOG_BACKUP.test(container.name)) {
+      const project = PI5_BACKUP_CONTAINER.exec(container.name);
+      const field = project && PI5_BACKUP_STAMPS.get(project[1]);
+      const backupDay = field ? pi5Day(data[field], now) : "";
+      if (backupDay) {
         // Healthy: just the day. A problem keeps its word and colour, plus the day.
         text = tone ? `${text} · ${backupDay}` : backupDay;
       }
@@ -3535,7 +3542,7 @@
     setPi5Status(nodes.pi5Power, pi5PowerStatus(data.throttled, data.throttled_level));
     setPi5Status(nodes.pi5Backup, pi5RunStatus(data.backup, data.now));
     setPi5Status(nodes.pi5Update, pi5RunStatus(data.update, data.now));
-    renderPi5Containers(data.containers, data.travelog_backup, data.now);
+    renderPi5Containers(data);
     renderPi5Hole(data.pihole, data.host);
   }
 

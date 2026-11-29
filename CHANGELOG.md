@@ -11,6 +11,16 @@ Commit einzeln aufzuführen.
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-11-29
+
+### Geändert
+- pi5-Screen: Auch die Zeile des recordstore-Backup-Containers zeigt den Tag
+  der neuesten Sicherung (`recordstore_backup` aus `pistatus`, pi5-config)
+  statt „läuft“, bei `unhealthy` „gestört · <Tag>“ — wie beim Travelog-Backup
+  (#29). Welcher Container welchen Stempel bekommt, steht an einer Stelle
+  (`PI5_BACKUP_STAMPS` in `app.js`). Ohne das Feld (älteres `pistatus`) bleibt
+  „läuft“.
+
 ## [0.19.1] - 2026-11-12
 
 ### Behoben
