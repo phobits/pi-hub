@@ -150,6 +150,26 @@ WARNINGS_BOOT_JS = """
 """
 
 
+# Platten-Raster: /api/records/browse wird mit drei erfundenen Seiten zu je 18
+# Platten beantwortet (die Demo hat nur 9, also eine Seite), verzögert wie der
+# Zero, damit zwei schnelle Wische während eines Abrufs prüfbar sind.
+BROWSE_INFO = "() => document.getElementById('records-browse-info').textContent"
+BROWSE_OPEN = "() => document.getElementById('records').dataset.browse === 'open'"
+BROWSE_PAGES = 3
+
+
+async def fake_browse(route) -> None:
+    from urllib.parse import parse_qs, urlparse
+
+    query = parse_qs(urlparse(route.request.url).query)
+    page = min(max(int((query.get("page") or ["1"])[0] or 1), 1), BROWSE_PAGES)
+    records = [{"id": page * 100 + i, "artist": f"Band {page}-{i}", "title": "X", "year": 2000,
+                "color": "#3f6f8f", "cover": False, "added": None, "plays": 0} for i in range(18)]
+    await asyncio.sleep(0.3)
+    await route.fulfill(json={"ok": True, "count": 18 * BROWSE_PAGES, "order": "artist", "page": page,
+                              "pages": BROWSE_PAGES, "letters": ["B"], "records": records})
+
+
 def horizontal(dx: int, y: int = 300, x0: int = 500) -> list[list[int]]:
     return [[x0, y], [x0 + dx // 2, y], [x0 + dx, y]]
 
@@ -160,6 +180,18 @@ class Run:
         self.url = url
         self.planted = planted
         self.warnings_script = False
+        self.browse_routed = False
+
+    async def to_records_browse(self) -> None:
+        """Vier Wische zum Platten-Screen, dann „Alle Platten ›“ (Seite 1)."""
+        if not self.browse_routed:
+            await self.page.route("**/api/records/browse*", fake_browse)
+            self.browse_routed = True
+        for _ in range(4):
+            await self.gesture("#screen-stage", "both", horizontal(-200))
+        await self.page.wait_for_timeout(600)
+        await self.page.evaluate("() => document.getElementById('records-browse-open').click()")
+        await self.page.wait_for_timeout(700)
 
     async def to_weather(self, fam: str = "both") -> None:
         for _ in range(2):
@@ -265,16 +297,68 @@ for fam in FAMILIES:
 
 
 for fam in FAMILIES:
-    # #24: the demo server has the pi5 screen (demo data), so it is four.
-    @case(f"stage: home → Spotify → weather → pi5 and back, no wrap at either end ({fam})")
-    async def _stage_four(run: Run, fam=fam):
+    # #24 / v0.22.0: the demo server has the pi5 and the records screen
+    # (demo data for both), so it is five.
+    @case(f"stage: home → Spotify → weather → pi5 → records and back, no wrap at either end ({fam})")
+    async def _stage_five(run: Run, fam=fam):
         await run.fresh()
         seen = []
-        for dx in (-200, -200, -200, -200, 200, 200, 200, 200):
+        for dx in (-200,) * 5 + (200,) * 5:
             await run.gesture("#screen-stage", fam, horizontal(dx))
             seen.append(await run.page.evaluate(SCREEN))
-        if seen != ["spotify", "weather", "pi5", "pi5", "weather", "spotify", "home", "home"]:
+        if seen != ["spotify", "weather", "pi5", "records", "records", "pi5", "weather", "spotify", "home", "home"]:
             return f"screens {seen}"
+
+    @case(f"records: a swipe in the browse grid pages the collection, not the screens ({fam})")
+    async def _records_grid_pages(run: Run, fam=fam):
+        await run.fresh()
+        await run.to_records_browse()
+        await run.gesture("#records-browse-grid", fam, horizontal(-200))
+        await run.page.wait_for_timeout(500)
+        forward = await run.page.evaluate(BROWSE_INFO)
+        await run.gesture("#records-browse-grid", fam, horizontal(200))
+        await run.page.wait_for_timeout(500)
+        back = await run.page.evaluate(BROWSE_INFO)
+        screen = await run.page.evaluate(SCREEN)
+        if "Seite 2 von" not in forward or "Seite 1 von" not in back or screen != "records":
+            return f"forward={forward!r} back={back!r} screen={screen}"
+
+
+@case("records: two quick grid swipes during one fetch move two pages")
+async def _records_double_swipe(run: Run):
+    await run.fresh()
+    await run.to_records_browse()
+    for _ in range(2):  # the second starts while the first page is still loading (300 ms)
+        await run.page.evaluate(GESTURE_JS, {"selector": "#records-browse-grid", "family": "both",
+                                             "points": horizontal(-200), "cancel": False, "touchId": 0})
+    await run.page.wait_for_timeout(900)
+    info = await run.page.evaluate(BROWSE_INFO)
+    if "Seite 3 von" not in info:
+        return f"info={info!r}"
+
+
+@case("records: a swipe on the browse header still pages the screens")
+async def _records_header_pages(run: Run):
+    await run.fresh()
+    await run.to_records_browse()
+    x, y = await run.page.evaluate(CENTER, "#records-browse-info")
+    await run.gesture("#screen-stage", "both", horizontal(200, y=int(y), x0=int(x)))
+    screen = await run.page.evaluate(SCREEN)
+    if screen != "pi5" or await run.page.evaluate(BROWSE_OPEN):
+        return f"screen={screen}, browse still open={await run.page.evaluate(BROWSE_OPEN)}"
+
+
+@case("records: tap on a grid cover picks it and closes the grid", positive=False)
+async def _records_tap_picks(run: Run):
+    await run.fresh()
+    await run.to_records_browse()
+    if not await run.page.evaluate(BROWSE_OPEN):
+        return "browse did not open"
+    x, y = await run.page.evaluate(CENTER, "#records-browse-grid .records__tile:nth-child(2)")
+    await run.tap(x, y)
+    artist = await run.page.evaluate("() => document.getElementById('records-artist').textContent")
+    if artist != "Band 1-1" or await run.page.evaluate(BROWSE_OPEN):
+        return f"artist={artist!r}, browse open={await run.page.evaluate(BROWSE_OPEN)}"
 
 
 @case("weather: taps select day, range and rain view without paging")

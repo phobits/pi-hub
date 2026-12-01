@@ -11,6 +11,12 @@ Commit einzeln aufzuführen.
 
 ## [Unreleased]
 
+### Geändert
+- `scripts/check-gestures.py` kennt den Platten-Screen: fünf Screens statt vier
+  (der Fall war seit v0.22.0 rot), dazu Blättern im Raster per Wisch (ohne
+  Screenwechsel), zwei schnelle Wische während eines Abrufs, Wisch über die
+  Kopfzeile und Tipp auf ein Cover.
+
 ## [0.23.0] - 2026-12-01
 
 ### Hinzugefügt

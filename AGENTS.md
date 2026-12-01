@@ -159,9 +159,9 @@ Für lokale UI-Prüfung:
   Wetter-Detail mit Regen/Morgen/fernem Tag/Warnungen/Teilausfall, Screensaver mit Warnung)
   gegen den Demo-Server — headless Chromium, nicht
   WebKit; der Gerätecheck bleibt.
-- Touch-Gesten (Seitenwisch über die Screens bis pi5, Wetter-Bedienung und Warn-Overlay, Schnellmenü, Screensaver): `python3 scripts/check-gestures.py`
+- Touch-Gesten (Seitenwisch über alle fünf Screens, Blättern im Platten-Raster mit erfundenen Seiten, Wetter-Bedienung und Warn-Overlay, Schnellmenü, Screensaver): `python3 scripts/check-gestures.py`
   gegen den Demo-Server, WebKit und Chromium; `--self-test` prüft, dass das Skript
-  eine eingebaute Störung erkennt. Alle drei Flächen (Stage, Screensaver, Platten-Raster beim Durchblättern — letzteres deckt das Skript noch nicht ab) teilen sich `createGestureTracker`
+  eine eingebaute Störung erkennt. Alle drei Flächen (Stage, Screensaver, Platten-Raster beim Durchblättern) teilen sich `createGestureTracker`
   in `app.js` — Engine-Handling (Pointer/Touch, Abbruch) nur dort ändern.
 - State-Poll, Datenalter, Statusleiste, Leer-/Fehlertexte, Warnungs-Ablauf und Wetter-Zeitachsen: `python3 scripts/check-freshness.py`
   gegen den Demo-Server, WebKit und Chromium, Zeit über `page.clock`; `--self-test`
