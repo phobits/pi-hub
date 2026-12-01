@@ -54,6 +54,9 @@ DOWN_SECONDS = 60.0
 LARGE_PX = 440
 MAX_COVER_BYTES = 3_000_000
 MAX_CACHED_COVERS = 200
+# „Rückgängig“: das Frontend bietet es 3 Minuten an; der Server lässt etwas
+# Spielraum und nimmt nur Einträge zurück, die er selbst eben angelegt hat.
+UNDO_SECONDS = 240.0
 COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 DEMO_RECORDS: list[dict[str, Any]] = [
@@ -118,6 +121,10 @@ class RecordstoreProvider:
         self._good_at = float("-inf")
         self._good_stamp: str | None = None
         self._demo_plays: dict[int, int] = {}
+        # Eben gezählte Einträge: Play-ID → (Platte, Zeitpunkt). Nur diese lassen
+        # sich zurücknehmen — passend zur Platte und im Zeitfenster.
+        self._recent_plays: dict[int, tuple[int, float]] = {}
+        self._demo_next_pid = 1
         self._down_until = float("-inf")
         # Sortierte Liste je Reihenfolge, gültig bis _good ersetzt wird: Blättern
         # sortiert auf dem Zero nicht bei jedem Wisch die ganze Sammlung neu.
@@ -191,10 +198,13 @@ class RecordstoreProvider:
         ordered, firsts = self._sorted(records, order)
         pages = max(1, -(-len(ordered) // BROWSE_PAGE))
         letters: list[str] = []
+        mark = None  # nach einem Sprung: Stelle des ersten Künstlers mit dem Buchstaben
         if order == "artist":
             letters = sorted(set(firsts), key=lambda c: (c != "#", c))
             if letter in letters:
-                page = firsts.index(letter) // BROWSE_PAGE + 1
+                first = firsts.index(letter)
+                page = first // BROWSE_PAGE + 1
+                mark = first % BROWSE_PAGE
         page = min(max(page, 1), pages)
         start = (page - 1) * BROWSE_PAGE
         return {
@@ -203,6 +213,7 @@ class RecordstoreProvider:
             "page": page,
             "pages": pages,
             "letters": letters,
+            "mark": mark,
             "records": ordered[start:start + BROWSE_PAGE],
         }
 
@@ -270,11 +281,16 @@ class RecordstoreProvider:
     # ---- Schreiben: nur der „Aufgelegt“-Zähler ------------------------------
 
     def play(self, rid: int) -> dict[str, Any]:
+        """Zählt ein Auflegen; ``play_id`` ist der Eintrag im recordstore und
+        macht ``unplay`` möglich (Fehltipp rückgängig)."""
         if not self.enabled:
             return {"ok": False, "message": "Plattensammlung nicht eingerichtet."}
         if self.demo:
             self._demo_plays[rid] = self._demo_plays.get(rid, 0) + 1
-            return {"ok": True, "message": ""}
+            pid = self._demo_next_pid
+            self._demo_next_pid += 1
+            self._remember_play(pid, rid)
+            return {"ok": True, "message": "", "play_id": pid}
         try:  # genau ein Versuch: ein wiederholtes POST zählte doppelt
             response = self._http.post_json(
                 f"{self.url}/api/records/{rid}/plays",
@@ -290,11 +306,61 @@ class RecordstoreProvider:
             return {"ok": False, "message": "Platte nicht mehr in der Sammlung."}
         if not response.ok:
             return {"ok": False, "message": f"recordstore antwortete mit {response.status}."}
+        try:
+            body = response.json()
+        except ValueError:
+            body = None
+        pid = body.get("id") if isinstance(body, dict) else None
+        if not isinstance(pid, int) or isinstance(pid, bool):
+            pid = None
+        self._count_locally(rid, +1)
+        if pid is not None:
+            self._remember_play(pid, rid)
+        return {"ok": True, "message": "", "play_id": pid}
+
+    def _remember_play(self, pid: int, rid: int) -> None:
+        now = self._monotonic()
+        self._recent_plays = {p: v for p, v in self._recent_plays.items() if now - v[1] <= UNDO_SECONDS}
+        self._recent_plays[pid] = (rid, now)
+
+    def unplay(self, rid: int, pid: int) -> dict[str, Any]:
+        """Nimmt ein Auflegen zurück (nur der eine Eintrag, genau ein Versuch)."""
+        if not self.enabled:
+            return {"ok": False, "message": "Plattensammlung nicht eingerichtet."}
+        known = self._recent_plays.get(pid)
+        if known is None or known[0] != rid or self._monotonic() - known[1] > UNDO_SECONDS:
+            return {"ok": False, "gone": True, "message": "Nicht mehr zurücknehmbar."}
+        if self.demo:
+            del self._recent_plays[pid]
+            self._demo_plays[rid] = self._demo_plays.get(rid, 0) - 1
+            return {"ok": True, "message": ""}
+        try:  # ein wiederholtes DELETE wäre harmlos, aber nach einem Fehler weiß man nicht, ob es ankam
+            response = self._http.request(
+                "DELETE",
+                f"{self.url}/api/plays/{pid}",
+                timeout=float(self._config.recordstore.timeout_seconds),
+                max_bytes=10_000,
+                retry=False,
+            )
+        except (HttpError, OSError) as exc:
+            LOGGER.warning("recordstore: Rückgängig nicht gespeichert: %s", exc)
+            return {"ok": False, "message": "recordstore nicht erreichbar."}
+        if response.status == 404:  # schon gelöscht (etwa im recordstore selbst)
+            self._recent_plays.pop(pid, None)
+            self._count_locally(rid, -1)
+            return {"ok": False, "gone": True, "message": "Eintrag war schon gelöscht."}
+        if not response.ok:
+            return {"ok": False, "message": f"recordstore antwortete mit {response.status}."}
+        self._recent_plays.pop(pid, None)
+        self._count_locally(rid, -1)
+        return {"ok": True, "message": ""}
+
+    def _count_locally(self, rid: int, step: int) -> None:
         with self._lock:  # Zähler geändert: nächster Abruf holt neu
             self._last_result = None
             if self._good is not None:
-                self._good = [{**r, "plays": r["plays"] + 1} if r["id"] == rid else r for r in self._good]
-        return {"ok": True, "message": ""}
+                self._good = [{**r, "plays": max(0, r["plays"] + step)} if r["id"] == rid else r
+                              for r in self._good]
 
     # ---- Cover ----------------------------------------------------------------
 

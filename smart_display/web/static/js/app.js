@@ -773,6 +773,7 @@
     recordsPlayed: document.getElementById("records-played"),
     recordsNext: document.getElementById("records-next"),
     recordsNote: document.getElementById("records-note"),
+    recordsAsk: document.getElementById("records-ask"),
     recordsRecent: document.getElementById("records-recent"),
     recordsBrowseOpen: document.getElementById("records-browse-open"),
     recordsBrowseInfo: document.getElementById("records-browse-info"),
@@ -3070,6 +3071,7 @@
       message: body.message || "ok",
       state: body.state || null,
       timers: Array.isArray(body.timers) ? body.timers : null,
+      body, // für Felder einzelner Aufrufe (z. B. play_id beim Auflegen)
     };
   }
 
@@ -3638,9 +3640,18 @@
   let recordsInFlight = false;
   let recordsResult = null;
   let recordsPick = null;
+  let recordsPickAt = 0; // wann der Vorschlag kam (ms) — für den Wechsel beim Wiederkommen
+  let recordsPickFromBrowse = false; // dann führt der Link zurück auf die Seite im Raster
   let recordsRenderedKey = "";
   let recordsNoteTimer = null;
-  let recordsPlayedLock = null; // Platte, deren „Aufgelegt“ gerade gezählt wurde
+  // Zuletzt Aufgelegtes: „Läuft · seit …“ und für RECORDS_UNDO_MS „Rückgängig“.
+  // `pid` ist der Eintrag im recordstore (null, wenn er keine ID schickte).
+  let recordsPlaying = null;
+  let recordsBusy = false; // ein Schreibaufruf läuft: Knopf aus
+  let recordsUndoTimer = null;
+  const RECORDS_UNDO_MS = 3 * 60_000;
+  // Wer nach so langer Zeit wiederkommt, bekommt einen neuen Vorschlag.
+  const RECORDS_PICK_STALE_MS = 30 * 60_000;
   // Durchblättern: der Server schickt eine fertige Seite (18 Platten), der
   // Zero hält nie die ganze Sammlung. Nur die zuletzt angefragte Seite zählt.
   // `want`: die gerade angefragte Seite — zwei schnelle Wische zählen von ihr
@@ -3680,28 +3691,119 @@
     window.clearTimeout(recordsNoteTimer);
     nodes.recordsNote.textContent = text;
     nodes.recordsNote.dataset.tone = tone || "";
-    if (text) {
-      recordsNoteTimer = window.setTimeout(() => setRecordsNote(""), 6000);
-    } else if (recordsPlayedLock !== null) {
-      recordsPlayedLock = null;
-      nodes.recordsPlayed.disabled = !recordsPick;
+    if (text) recordsNoteTimer = window.setTimeout(() => setRecordsNote(""), 6000);
+  }
+
+  // Coverfarbe → Ton für „Aufgelegt“ und den Schein. Helligkeit und Sättigung
+  // werden in JS geklemmt (kein color-mix/oklch in WPE), Schrift hell oder
+  // dunkel nach Leuchtdichte.
+  function recordTone(hex) {
+    if (!/^#[0-9a-f]{6}$/i.test(hex || "")) return null;
+    let [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    let h = 0;
+    let s = 0;
+    const l = (max + min) / 2;
+    if (max !== min) {
+      const d = max - min;
+      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      h = max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+      h /= 6;
     }
+    const ls = Math.min(Math.max(l, 0.42), 0.62);
+    const ss = Math.min(s, 0.7);
+    const hue = (t) => {
+      const q = ls < 0.5 ? ls * (1 + ss) : ls + ss - ls * ss;
+      const p = 2 * ls - q;
+      let x = t;
+      if (x < 0) x += 1;
+      if (x > 1) x -= 1;
+      if (x < 1 / 6) return p + (q - p) * 6 * x;
+      if (x < 1 / 2) return q;
+      if (x < 2 / 3) return p + (q - p) * (2 / 3 - x) * 6;
+      return p;
+    };
+    [r, g, b] = ss === 0 ? [ls, ls, ls] : [hue(h + 1 / 3), hue(h), hue(h - 1 / 3)];
+    const lin = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    const luminance = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+    const rgb = [r, g, b].map((c) => Math.round(c * 255)).join(", ");
+    return { fill: `rgb(${rgb})`, glow: `rgba(${rgb}, 0.3)`, ink: luminance > 0.3 ? "#07090c" : "#ffffff" };
+  }
+
+  function recordsPlayingPick() {
+    return Boolean(recordsPick && recordsPlaying && recordsPlaying.rid === recordsPick.id);
+  }
+
+  function recordsUndoable() {
+    return recordsPlayingPick() && recordsPlaying.pid !== null && Date.now() - recordsPlaying.at < RECORDS_UNDO_MS;
   }
 
   function renderRecordsPick() {
     const pick = recordsPick;
-    nodes.recordsCover.replaceChildren(pick ? recordsCoverNode(pick, true) : "");
+    // Farbfläche sofort; das große Cover legt sich darüber, sobald es da ist.
+    nodes.recordsCover.style.background = (pick && pick.color) || "";
+    // Gleiche Platte (Abruf, Auflegen): Bild stehen lassen, nicht neu dekodieren.
+    const coverKey = pick ? `${pick.id}:${pick.cover}` : "";
+    if (nodes.recordsCover.dataset.key !== coverKey) {
+      nodes.recordsCover.dataset.key = coverKey;
+      nodes.recordsCover.replaceChildren(pick ? recordsCoverNode(pick, true) : "");
+    }
     nodes.recordsArtist.textContent = pick ? pick.artist : "";
     nodes.recordsTitle.textContent = pick ? pick.title : "";
     nodes.recordsDetail.textContent = pick
       ? [pick.year, recordsPlays(pick.plays)].filter(Boolean).join(" · ")
       : "";
-    const hex = pick && /^#[0-9a-f]{6}$/i.test(pick.color || "") ? pick.color : null;
-    nodes.records.style.setProperty("--record-glow", hex
-      ? `rgba(${parseInt(hex.slice(1, 3), 16)}, ${parseInt(hex.slice(3, 5), 16)}, ${parseInt(hex.slice(5, 7), 16)}, 0.22)`
-      : "transparent");
-    nodes.recordsPlayed.disabled = !pick || (recordsPlayedLock !== null && recordsPlayedLock === pick.id);
+    const tone = recordTone(pick && pick.color);
+    if (tone) {
+      nodes.records.style.setProperty("--record-glow", tone.glow);
+      nodes.records.style.setProperty("--record-tone", tone.fill);
+      nodes.records.style.setProperty("--record-tone-ink", tone.ink);
+    } else {
+      ["--record-glow", "--record-tone", "--record-tone-ink"].forEach((name) => nodes.records.style.removeProperty(name));
+    }
+    renderRecordsAction();
     nodes.recordsNext.disabled = !pick;
+    Array.from(nodes.recordsRecent.children).forEach((tile) => {
+      tile.classList.toggle("is-current", Boolean(pick) && tile.dataset.id === String(pick.id));
+    });
+    renderRecordsOpenLabel();
+  }
+
+  // Hauptknopf und Frage: „Aufgelegt“ → „Läuft · seit 20:14“ mit „Rückgängig“.
+  function renderRecordsAction() {
+    window.clearTimeout(recordsUndoTimer);
+    const playing = recordsPlayingPick();
+    const undoable = recordsUndoable();
+    nodes.recordsAsk.textContent = playing
+      ? `Läuft · seit ${CLOCK_TIME_FMT.format(new Date(recordsPlaying.at))}`
+      : "Was lege ich auf?";
+    nodes.recordsPlayed.textContent = undoable ? "Rückgängig" : "Aufgelegt";
+    nodes.recordsPlayed.dataset.mode = undoable ? "undo" : "play";
+    // Ohne Eintrags-ID kein Rückgängig: dann bleibt der Knopf im Fenster aus,
+    // statt einen zweiten Tipp als zweites Hören zu zählen.
+    const lockedWithoutUndo = playing && !undoable && Date.now() - recordsPlaying.at < RECORDS_UNDO_MS;
+    nodes.recordsPlayed.disabled = !recordsPick || recordsBusy || lockedWithoutUndo;
+    if (playing && Date.now() - recordsPlaying.at < RECORDS_UNDO_MS) {
+      recordsUndoTimer = window.setTimeout(renderRecordsAction, RECORDS_UNDO_MS - (Date.now() - recordsPlaying.at) + 50);
+    }
+  }
+
+  function renderRecordsOpenLabel() {
+    const data = recordsResult && recordsResult.data;
+    const count = data && data.count > 1 ? `${data.count.toLocaleString(LOCALE)} ` : "";
+    nodes.recordsBrowseOpen.textContent = recordsPickFromBrowse
+      ? `Zurück zu Seite ${recordsBrowse.page} ›`
+      : `Alle ${count}Platten ›`;
+  }
+
+  function setRecordsPick(record, fromBrowse = false) {
+    recordsPick = record;
+    recordsPickAt = Date.now();
+    recordsPickFromBrowse = fromBrowse;
+    if (!fromBrowse) recordsBrowse.page = 1; // „Alle Platten“ beginnt dann vorn
+    setRecordsNote("");
+    renderRecordsPick();
   }
 
   function renderRecords() {
@@ -3732,27 +3834,29 @@
       nodes.recordsMessageSub.textContent = "Der recordstore hat noch nichts von Discogs geholt.";
       return;
     }
-    const count = `${data.count.toLocaleString(LOCALE)} ${data.count === 1 ? "Platte" : "Platten"}`;
+    // Die Zahl steht im Link („Alle 67 Platten ›“); oben nur, wenn etwas nicht stimmt.
     nodes.recordsMeta.textContent = state === "stale"
-      ? `${count} · nicht erreichbar · Stand ${formatStamp(result.updated_at)}`
-      : count;
-    if (!recordsPick && data.pick) recordsPick = data.pick;
-    renderRecordsPick();
+      ? `Sammlung nicht erreichbar · Stand ${formatStamp(result.updated_at)}`
+      : "";
     nodes.recordsRecent.replaceChildren(
       ...(data.recent || []).slice(0, RECORDS_RECENT).map((record) => recordsTile(record)),
     );
+    if (!recordsPick && data.pick) {
+      setRecordsPick(data.pick);
+    } else {
+      renderRecordsPick();
+    }
   }
 
   function recordsTile(record, onPick) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "records__tile";
+    button.dataset.id = String(record.id);
     button.setAttribute("aria-label", `${record.artist} – ${record.title}`);
     button.append(recordsCoverNode(record, false));
     button.addEventListener("click", () => {
-      recordsPick = record;
-      renderRecordsPick();
-      setRecordsNote("");
+      setRecordsPick(record, Boolean(onPick));
       if (onPick) onPick();
     });
     return button;
@@ -3776,10 +3880,13 @@
     const { page, pages, order } = recordsBrowse;
     nodes.recordsBrowsePrev.disabled = page <= 1;
     nodes.recordsBrowseNext.disabled = page >= pages;
-    // Springen gibt es nur alphabetisch: bei „Neueste“ hat ein Buchstabe keinen Ort.
-    nodes.recordsBrowseJump.hidden = order !== "artist";
+    // Springen gibt es nur alphabetisch: bei „Neueste“ hat ein Buchstabe keinen
+    // Ort. Ausgegraut statt ausgeblendet, damit die Kopfzeile nicht springt.
+    nodes.recordsBrowseJump.disabled = order !== "artist";
     nodes.recordsBrowseOrders.forEach((button) => {
-      button.setAttribute("aria-pressed", String(button.dataset.order === order));
+      const selected = button.dataset.order === order;
+      button.classList.toggle("is-selected", selected);
+      button.setAttribute("aria-pressed", String(selected));
     });
   }
 
@@ -3811,10 +3918,17 @@
   async function loadRecordsBrowse(page, letter, order = recordsBrowse.order) {
     const seq = ++recordsBrowse.seq;
     recordsBrowse.want = page;
+    // Sofort sichtbar, dass der Tipp ankam: Raster gedimmt, Seitenzahl schon neu.
+    nodes.recordsBrowseGrid.dataset.loading = "true";
+    if (!letter && order === recordsBrowse.order && recordsBrowse.pages > 1) {
+      nodes.recordsBrowseInfo.textContent = `Seite ${page} von ${recordsBrowse.pages}`;
+      nodes.recordsBrowseInfo.dataset.tone = "";
+    }
     const jump = letter ? `&letter=${encodeURIComponent(letter)}` : "";
     const result = await fetchJson(`/api/records/browse?page=${page}&order=${order}${jump}`);
     if (seq !== recordsBrowse.seq || !recordsBrowse.open) return;
     recordsBrowse.want = null;
+    delete nodes.recordsBrowseGrid.dataset.loading;
     if (!result || !result.ok) {
       nodes.recordsBrowseInfo.textContent = (result && result.message) || "Seite nicht ladbar.";
       nodes.recordsBrowseInfo.dataset.tone = "warn";
@@ -3831,6 +3945,13 @@
     nodes.recordsBrowseGrid.replaceChildren(
       ...result.records.map((record) => recordsTile(record, () => setRecordsBrowseOpen(false))),
     );
+    // Nach einem Buchstaben-Sprung: wo der Buchstabe beginnt.
+    const marked = typeof result.mark === "number" ? nodes.recordsBrowseGrid.children[result.mark] : null;
+    if (marked) marked.classList.add("is-mark");
+    if (recordsPick) {
+      const current = nodes.recordsBrowseGrid.querySelector(`[data-id="${recordsPick.id}"]`);
+      if (current) current.classList.add("is-current");
+    }
   }
 
   function pageRecordsBrowse(step) {
@@ -3874,32 +3995,61 @@
     }
   }
 
-  async function nextRecord() {
+  async function nextRecord({ quiet = false } = {}) {
     const result = await fetchJson(`/api/records/pick${recordsPick ? `?not=${recordsPick.id}` : ""}`);
     if (result && result.pick) {
-      recordsPick = result.pick;
-      renderRecordsPick();
-      setRecordsNote("");
+      setRecordsPick(result.pick);
+    } else if (!quiet) {
+      setRecordsNote(`Kein neuer Vorschlag: ${(result && result.message) || "keine Antwort."}`, "warn");
     }
   }
 
   async function markRecordPlayed() {
     const pick = recordsPick;
-    if (!pick) return;
-    nodes.recordsPlayed.disabled = true;
+    if (!pick || recordsBusy) return;
+    recordsBusy = true;
+    renderRecordsAction();
     const result = await postAction(`/api/records/${pick.id}/played`);
+    recordsBusy = false;
     if (result.ok) {
       pick.plays = (pick.plays || 0) + 1;
-      if (recordsPick === pick) renderRecordsPick();
-      // Ein zweiter Tipp gleich danach wäre ein zweites Mal Hören: der Knopf
-      // bleibt aus, bis der Hinweis verschwindet oder ein anderer Vorschlag kommt.
-      nodes.recordsPlayed.disabled = true;
-      recordsPlayedLock = pick.id;
-      setRecordsNote("Viel Spaß beim Hören.", "ok");
+      const pid = result.body && Number.isInteger(result.body.play_id) ? result.body.play_id : null;
+      recordsPlaying = { rid: pick.id, pid, at: Date.now() };
+      setRecordsNote("");
     } else {
-      nodes.recordsPlayed.disabled = false;
       setRecordsNote(result.message || "Nicht gespeichert.", "warn");
     }
+    if (recordsPick === pick) renderRecordsPick();
+    else renderRecordsAction();
+  }
+
+  async function undoRecordPlayed() {
+    const playing = recordsPlaying;
+    const pick = recordsPick;
+    if (!playing || playing.pid === null || recordsBusy) return;
+    recordsBusy = true;
+    renderRecordsAction();
+    const result = await postAction(`/api/records/${playing.rid}/plays/${playing.pid}/undo`);
+    recordsBusy = false;
+    if (result.ok) {
+      if (pick && pick.id === playing.rid) pick.plays = Math.max(0, (pick.plays || 0) - 1);
+      if (recordsPlaying === playing) recordsPlaying = null;
+      setRecordsNote("Zurückgenommen.");
+    } else if (result.status === 410) {
+      // Nichts mehr zurückzunehmen: Knopf wieder frei statt drei Minuten „Rückgängig“.
+      if (recordsPlaying === playing) recordsPlaying = null;
+      setRecordsNote(result.message || "Nicht mehr zurücknehmbar.", "warn");
+    } else {
+      // Unklar, ob es ankam: kein zweiter Versuch, der Knopf bleibt im Fenster aus.
+      if (recordsPlaying === playing) recordsPlaying = { ...playing, pid: null };
+      setRecordsNote(result.message || "Nicht zurückgenommen.", "warn");
+    }
+    renderRecordsPick();
+  }
+
+  function onRecordsPrimary() {
+    if (nodes.recordsPlayed.dataset.mode === "undo") undoRecordPlayed();
+    else markRecordPlayed();
   }
 
   function stopRecordsRefresh() {
@@ -3910,6 +4060,12 @@
   function startRecordsRefresh() {
     stopRecordsRefresh();
     if (activeScreen !== "records" || screensaverActive) return;
+    // Wer nach einer Weile wiederkommt, fragt sich wieder „Was lege ich auf?“:
+    // neuer Vorschlag, wenn der alte (oder sein Auflegen) lange her ist.
+    if (recordsPick) {
+      const since = Math.max(recordsPickAt, recordsPlayingPick() ? recordsPlaying.at : 0);
+      if (Date.now() - since > RECORDS_PICK_STALE_MS) nextRecord({ quiet: true });
+    }
     renderRecords();
     loadRecords();
     recordsTimer = window.setInterval(loadRecords, RECORDS_REFRESH_MS);
@@ -5509,7 +5665,7 @@
     if (nodes.screenStage) {
       nodes.spotifyScreen.setAttribute("inert", "");
       nodes.weatherScreen.setAttribute("inert", "");
-      nodes.recordsPlayed.addEventListener("click", markRecordPlayed);
+      nodes.recordsPlayed.addEventListener("click", onRecordsPrimary);
       nodes.recordsNext.addEventListener("click", nextRecord);
       nodes.recordsBrowseOpen.addEventListener("click", () => setRecordsBrowseOpen(true));
       nodes.recordsBrowseClose.addEventListener("click", () => setRecordsBrowseOpen(false));

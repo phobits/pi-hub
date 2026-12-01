@@ -3486,6 +3486,10 @@ body[data-night="true"] .picker__sheet {
    ========================================================================== */
 .records {
   --record-glow: transparent;
+  /* Ton aus der Coverfarbe (app.js klemmt Helligkeit, wählt die Schrift);
+     ohne Farbe neutral. */
+  --record-tone: var(--surface-3);
+  --record-tone-ink: var(--ink);
   position: relative;
   display: grid;
   grid-template-columns: 440px minmax(0, 1fr);
@@ -3536,7 +3540,10 @@ body[data-night="true"] .picker__sheet {
 .records__cover {
   width: 440px;
   height: 440px;
-  border-radius: 6px;
+  border-radius: 4px;
+  /* Haarlinie über dem Bild: dunkle Hüllen verschwinden nicht im Hintergrund. */
+  outline: 1px solid var(--hair);
+  outline-offset: -1px;
   overflow: hidden;
   background: var(--surface-2);
   box-shadow: 0 24px 48px rgba(0, 0, 0, 0.45);
@@ -3558,6 +3565,7 @@ body[data-night="true"] .picker__sheet {
   padding: 16px;
   background: var(--surface-3);
   color: rgba(255, 255, 255, 0.92);
+  text-align: left; /* in Kachel-Knöpfen sonst zentriert */
   font-size: 22px;
   font-weight: 600;
   line-height: 1.15;
@@ -3570,7 +3578,12 @@ body[data-night="true"] .picker__sheet {
   min-width: 0;
 }
 
+.records__meta:empty {
+  display: none;
+}
+
 .records__meta {
+  margin-bottom: 12px;
   font-size: 17px;
   font-weight: 500;
   color: var(--ink-3);
@@ -3584,19 +3597,20 @@ body[data-night="true"] .picker__sheet {
 }
 
 .records__ask {
-  margin-top: 18px;
   font-size: 17px;
   font-weight: 500;
   color: var(--ink-2);
 }
 
+/* Wie .spotify-detail__track: 40/600, eng gesetzt. */
 .records__artist {
   margin-top: 6px;
   font-family: var(--font-display);
-  font-size: 34px;
-  font-weight: 700;
-  line-height: 40px;
-  max-height: 80px;
+  font-size: 40px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 42px;
+  max-height: 84px;
   overflow: hidden;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -3622,6 +3636,7 @@ body[data-night="true"] .picker__sheet {
 }
 
 .records__actions {
+  position: relative;
   display: flex;
   gap: 12px;
   margin-top: 22px;
@@ -3637,21 +3652,34 @@ body[data-night="true"] .picker__sheet {
   font: 600 18px/1 var(--font);
 }
 
+/* Der eine farbige Knopf: Ton der Platte, auf 2 m als Hauptaktion lesbar. */
 .records__button--primary {
-  background: var(--surface-3);
+  min-width: 150px;
+  background: var(--record-tone);
+  color: var(--record-tone-ink);
+  font-size: 20px;
 }
 
 .records__button:active {
-  background: var(--surface);
+  opacity: 0.8;
 }
 
 .records__button:disabled {
+  background: var(--surface-2);
   color: var(--ink-3);
+  opacity: 1;
 }
 
+/* Liegt unter den Knöpfen, ohne eigene Zeile: nichts springt, wenn sie kommt. */
 .records__note {
-  min-height: 24px;
-  margin-top: 10px;
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  margin-top: 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 17px;
   font-weight: 500;
   color: var(--ink-2);
@@ -3665,12 +3693,12 @@ body[data-night="true"] .picker__sheet {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-top: 6px;
+  margin-top: 30px;
 }
 
 .records__all {
   min-height: 44px;
-  padding: 0 4px 0 16px;
+  padding: 0 0 0 16px;
   border: 0;
   background: transparent;
   color: var(--ink-2);
@@ -3687,21 +3715,39 @@ body[data-night="true"] .picker__sheet {
   color: var(--ink-3);
 }
 
+/* Vier Kacheln über die ganze Spalte (460 px): bündig mit „Alle … ›“. */
 .records__recent {
   display: grid;
-  grid-template-columns: repeat(4, 96px);
+  grid-template-columns: repeat(4, 106px);
   gap: 12px;
-  margin-top: 8px;
+  margin-top: 4px;
 }
 
 .records__tile {
-  width: 96px;
-  height: 96px;
+  position: relative;
+  width: 106px;
+  height: 106px;
   padding: 0;
   border: 0;
   border-radius: 4px;
   overflow: hidden;
   background: var(--surface-2);
+}
+
+/* Haarlinie als eigene Ebene über dem Bild (overflow: hidden schneidet Outlines). */
+.records__tile::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--hair);
+  pointer-events: none;
+}
+
+/* Der aktuelle Vorschlag, und nach einem Sprung der erste Künstler. */
+.records__tile.is-current::after,
+.records__tile.is-mark::after {
+  box-shadow: inset 0 0 0 3px var(--ink);
 }
 
 .records__tile .records__blank {
@@ -3711,11 +3757,14 @@ body[data-night="true"] .picker__sheet {
 
 /* Durchblättern: ersetzt Bühne und Seite. 6 × 3 Cover à 140 px, flach — keine
    Schatten, kein 3D, keine Übergänge: der Zero malt 18 Bilder, mehr nicht. */
+/* So breit wie das Raster (6 × 140 + 5 × 12), damit Kopfzeile und Cover bündig sind. */
 .records__browse {
   display: none;
   grid-column: 1 / -1;
+  justify-self: center;
   align-self: stretch;
   flex-direction: column;
+  width: 900px;
 }
 
 .records[data-browse="open"] {
@@ -3752,6 +3801,7 @@ body[data-night="true"] .picker__sheet {
 
 .records__browse-tools {
   display: flex;
+  align-items: center;
   gap: 8px;
 }
 
@@ -3766,9 +3816,10 @@ body[data-night="true"] .picker__sheet {
   font: 600 17px/1 var(--font);
 }
 
+/* Eingeschaltet wie .segmented__item.is-selected: hell gefüllt. */
 .records__chip[aria-pressed="true"] {
-  background: var(--surface-3);
-  color: var(--ink);
+  background: var(--ink);
+  color: var(--bg);
 }
 
 .records__chip--arrow {
@@ -3804,10 +3855,14 @@ body[data-night="true"] .picker__sheet {
   height: 140px;
 }
 
+.records__browse-grid[data-loading="true"] {
+  opacity: 0.45;
+}
+
 /* Buchstaben-Sprung: ersetzt das Raster, 9 × 3 große Tasten. */
 .records__browse-letters {
   display: none;
-  grid-template-columns: repeat(9, 92px);
+  grid-template-columns: repeat(9, 1fr);
   grid-auto-rows: 140px;
   gap: 12px;
   justify-content: center;
@@ -3835,11 +3890,16 @@ body[data-night="true"] .picker__sheet {
 }
 
 .records__letter:disabled {
-  background: transparent;
+  background: var(--surface);
   color: var(--ink-3);
 }
 
 .records__browse-grid .records__blank {
   padding: 10px;
   font-size: 14px;
+}
+
+/* Nachts kein Farbschein, wie die übrigen Verläufe (body::before). */
+body[data-night="true"] .records {
+  background: none;
 }

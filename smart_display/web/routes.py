@@ -392,6 +392,17 @@ def create_blueprint() -> Blueprint:
         result = provider.play(rid)
         return jsonify(result), 200 if result["ok"] else 502
 
+    @blueprint.post("/api/records/<int:rid>/plays/<int:pid>/undo")
+    @local_only
+    def records_unplayed(rid: int, pid: int):
+        """„Rückgängig“ nach einem Fehltipp: löscht genau diesen Eintrag im recordstore."""
+        provider = current_app.extensions["smart_display"].get("recordstore")
+        if provider is None or not provider.enabled:
+            return jsonify({"ok": False, "message": "Plattensammlung nicht eingerichtet."}), 404
+        result = provider.unplay(rid, pid)
+        # 410: nichts (mehr) zurückzunehmen — das Frontend gibt den Knopf frei.
+        return jsonify(result), 200 if result["ok"] else 410 if result.get("gone") else 502
+
     @blueprint.get("/media/records/<int:rid>.jpg")
     @local_only
     def records_cover(rid: int):

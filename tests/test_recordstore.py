@@ -16,6 +16,7 @@ from smart_display.providers.recordstore import (
     CACHE_TTL_SECONDS,
     LARGE_PX,
     STALE_MAX_AGE_SECONDS,
+    UNDO_SECONDS,
     RecordstoreProvider,
 )
 from smart_display.web.routes import create_blueprint
@@ -105,7 +106,7 @@ class RecordstoreProviderTest(unittest.TestCase):
         self.http.add_response("POST", f"{BASE}/api/records/1/plays", status=201, body={"id": 7})
         provider = self._provider()
         provider.status()
-        self.assertEqual(provider.play(1), {"ok": True, "message": ""})
+        self.assertEqual(provider.play(1), {"ok": True, "message": "", "play_id": 7})
         # sofort im Vorschlags-Pool gezählt, und der nächste Abruf holt neu (Zähler geändert)
         self.assertEqual(next(r for r in provider._good if r["id"] == 1)["plays"], 4)
         gets = sum(1 for c in self.http.calls if c.method == "GET")
@@ -269,6 +270,60 @@ class RecordstoreReviewFixesTest(RecordstoreProviderTest):
         self.http.add_response("GET", LIST, body=RECORDS)
         self.assertEqual(provider.status()["status"], "ok")
 
+    def test_unplay_deletes_exactly_that_play_once(self) -> None:
+        self.http.add_response("GET", LIST, body=RECORDS)
+        self.http.add_response("POST", f"{BASE}/api/records/1/plays", status=201, body={"id": 7})
+        self.http.add_response("DELETE", f"{BASE}/api/plays/7", status=204)
+        provider = self._provider()
+        provider.status()
+        provider.play(1)
+        self.assertEqual(provider.unplay(1, 7), {"ok": True, "message": ""})
+        self.assertIs(self.http.last_retry, False)
+        self.assertEqual(next(r for r in provider._good if r["id"] == 1)["plays"], 3)
+        self.assertTrue(provider.unplay(1, 7)["gone"])  # nur einmal
+
+    def test_unplay_only_own_fresh_plays_of_that_record(self) -> None:
+        self.http.add_response("POST", f"{BASE}/api/records/1/plays", status=201, body={"id": 7})
+        provider = self._provider()
+        self.assertTrue(provider.unplay(1, 123)["gone"])  # nie selbst angelegt
+        provider.play(1)
+        self.assertTrue(provider.unplay(2, 7)["gone"])  # andere Platte
+        self.clock.advance(UNDO_SECONDS + 1)
+        self.assertTrue(provider.unplay(1, 7)["gone"])  # zu spät
+        self.assertFalse(any(c.method == "DELETE" for c in self.http.calls))
+
+    def test_unplay_already_deleted_and_network_error(self) -> None:
+        self.http.add_response("GET", LIST, body=RECORDS)
+        self.http.queue("POST", f"{BASE}/api/records/1/plays", status=201, body={"id": 8})
+        self.http.queue("POST", f"{BASE}/api/records/1/plays", status=201, body={"id": 9})
+        self.http.add_response("DELETE", f"{BASE}/api/plays/8", status=404)
+        self.http.add_error("DELETE", f"{BASE}/api/plays/9", HttpError("weg"))
+        provider = self._provider()
+        provider.status()
+        provider.play(1)
+        provider.play(1)
+        gone = provider.unplay(1, 8)
+        self.assertEqual((gone["ok"], gone["gone"]), (False, True))
+        self.assertEqual(next(r for r in provider._good if r["id"] == 1)["plays"], 4)
+        self.assertEqual(provider.unplay(1, 9)["message"], "recordstore nicht erreichbar.")
+        self.assertEqual(next(r for r in provider._good if r["id"] == 1)["plays"], 4)
+
+    def test_play_without_id_in_answer(self) -> None:
+        self.http.add_response("POST", f"{BASE}/api/records/1/plays", status=201, body="kein json")
+        self.assertEqual(self._provider().play(1)["play_id"], None)
+
+    def test_demo_play_and_unplay(self) -> None:
+        base = make_app_config(Path(self._tmp.name))
+        provider = self._provider(replace(base, app=replace(base.app, demo_mode=True)))
+        first = provider.play(9000007)["play_id"]
+        second = provider.play(9000001)["play_id"]
+        self.assertFalse(provider.unplay(9000001, first)["ok"])  # falsche Platte
+        self.assertTrue(provider.unplay(9000007, first)["ok"])
+        self.assertFalse(provider.unplay(9000007, first)["ok"])  # schon weg
+        third = provider.play(9000002)["play_id"]
+        self.assertNotIn(third, (first, second))  # IDs nie doppelt
+        self.assertTrue(provider.unplay(9000001, second)["ok"])
+
     def test_demo_pick_knows_new_plays(self) -> None:
         base = make_app_config(Path(self._tmp.name))
         provider = self._provider(replace(base, app=replace(base.app, demo_mode=True)))
@@ -318,6 +373,8 @@ class RecordsBrowseTest(RecordstoreProviderTest):
         provider = self._provider()
         page = provider.browse(1, "artist", "Z")
         self.assertEqual((page["page"], page["records"][-1]["id"]), (3, 100))
+        self.assertEqual(page["records"][page["mark"]]["id"], 100)
+        self.assertIsNone(provider.browse(1, "artist")["mark"])
         self.assertEqual(page["letters"], ["#", "A", "B", "Z"])  # „+ ärzte“ zählt unter A
         self.assertEqual(provider.browse(2, "artist", "Q")["page"], 2)  # kein Q: Seite bleibt
         self.assertEqual(provider.browse(1, "added", "Z")["letters"], [])
@@ -361,6 +418,20 @@ class RecordsBrowseTest(RecordstoreProviderTest):
 
 
 class RecordsBrowseRouteTest(RecordsRouteTest):
+    def test_undo_route(self) -> None:
+        stub = _StubRecords()
+        stub.unplay = lambda rid, pid: ({"ok": False, "gone": True, "message": ""} if pid == 8
+                                        else {"ok": pid != 9, "message": "", "rid": rid})
+        client = self._client({"recordstore": stub})
+        local = {"REMOTE_ADDR": "127.0.0.1"}
+        ok = client.post("/api/records/4/plays/7/undo", environ_overrides=local)
+        self.assertEqual((ok.status_code, ok.get_json()["rid"]), (200, 4))
+        self.assertEqual(client.post("/api/records/4/plays/9/undo", environ_overrides=local).status_code, 502)
+        self.assertEqual(client.post("/api/records/4/plays/8/undo", environ_overrides=local).status_code, 410)
+        self.assertEqual(client.post("/api/records/4/plays/7/undo",
+                                     environ_overrides={"REMOTE_ADDR": "10.0.0.9"}).status_code, 403)
+        self.assertEqual(self._client({}).post("/api/records/4/plays/7/undo", environ_overrides=local).status_code, 404)
+
     def test_browse_route(self) -> None:
         stub = _StubRecords()
         stub.browse = lambda page, order, letter=None: None if page == 7 else {"page": page, "order": order,

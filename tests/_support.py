@@ -143,8 +143,7 @@ class FakeHttpClient:
         max_bytes: int | None = None,
         retry: bool = True,
     ) -> HttpResponse:
-        self.last_retry = retry
-        return self.request("GET", url, headers=headers, timeout=timeout, max_bytes=max_bytes)
+        return self.request("GET", url, headers=headers, timeout=timeout, max_bytes=max_bytes, retry=retry)
 
     def post_form(
         self,
@@ -173,11 +172,10 @@ class FakeHttpClient:
     ) -> HttpResponse:
         import json as _json
 
-        self.last_retry = retry
-
         body = _json.dumps(payload).encode("utf-8")
         merged = {"Content-Type": "application/json", **(dict(headers) if headers else {})}
-        return self.request("POST", url, body=body, headers=merged, timeout=timeout, max_bytes=max_bytes)
+        return self.request("POST", url, body=body, headers=merged, timeout=timeout, max_bytes=max_bytes,
+                            retry=retry)
 
     def request(
         self,
@@ -188,7 +186,9 @@ class FakeHttpClient:
         headers: Mapping[str, str] | None = None,
         timeout: float | None = None,
         max_bytes: int | None = None,
+        retry: bool = True,
     ) -> HttpResponse:
+        self.last_retry = retry
         normalized = method.upper()
         self.calls.append(
             RecordedCall(

@@ -11,11 +11,36 @@ Commit einzeln aufzuführen.
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-01
+
+### Hinzugefügt
+- Platten-Screen: nach „Aufgelegt“ steht „Läuft · seit 20:14“, und der Knopf
+  wird drei Minuten lang zu „Rückgängig“ (löscht genau diesen Eintrag im
+  recordstore). Wer nach mehr als 30 Minuten wiederkommt, bekommt einen neuen
+  Vorschlag.
+- Kam der Vorschlag aus dem Raster, führt „Zurück zu Seite N ›“ dorthin; nach
+  einem Buchstaben-Sprung ist der erste Künstler umrandet, unter „Neu im Regal“
+  der aktuelle Vorschlag.
+
 ### Geändert
+- Platten-Screen, Gestaltung: „Aufgelegt“ in der Farbe der Platte (Helligkeit
+  geklemmt, Schrift nach Leuchtdichte), Künstler 40/600 wie der Spotify-Titel,
+  Sortierung als Segment-Schalter wie beim Wetter, Kopfzeile bündig mit dem
+  Raster, „A…Z springen“ bei „Neueste“ ausgegraut statt ausgeblendet, fehlende
+  Buchstaben als dunkle Tasten, Haarlinie um Cover, „Alle 67 Platten ›“ statt
+  der Zahl oben, keine Leerzeile mehr für Hinweise, nachts kein Farbschein.
+- Das große Cover wird beim minütlichen Abruf nicht mehr neu aufgebaut, wenn
+  die Platte gleich bleibt.
 - `scripts/check-gestures.py` kennt den Platten-Screen: fünf Screens statt vier
   (der Fall war seit v0.22.0 rot), dazu Blättern im Raster per Wisch (ohne
   Screenwechsel), zwei schnelle Wische während eines Abrufs, Wisch über die
   Kopfzeile und Tipp auf ein Cover.
+
+### Behoben
+- „Anderer Vorschlag“ blieb bei einem Fehler stumm; jetzt mit Hinweis.
+- Der Vorschlag wechselte nie von selbst, auch nicht nach dem Auflegen.
+- Beim Blättern war bis zur Antwort nicht zu sehen, dass der Tipp ankam; beim
+  Wechsel eines Vorschlags blieb die Cover-Fläche leer, bis das Bild da war.
 
 ## [0.23.0] - 2026-12-01
 
@@ -855,7 +880,8 @@ Erste Version. Nie getaggt; entstanden zwischen dem 2026-04-08 und 2026-04-15.
   Abbruch bei abweichendem Bind.
 - `install-pi.sh` plus systemd-Units für Backend und Chromium-Kiosk.
 
-[Unreleased]: https://github.com/phobits/pi-hub/compare/v0.23.0...HEAD
+[Unreleased]: https://github.com/phobits/pi-hub/compare/v0.24.0...HEAD
+[0.24.0]: https://github.com/phobits/pi-hub/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/phobits/pi-hub/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/phobits/pi-hub/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/phobits/pi-hub/compare/v0.20.0...v0.21.0

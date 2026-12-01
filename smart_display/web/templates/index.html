@@ -396,15 +396,15 @@
           </div>
           <div class="records__side">
             <div class="records__meta" id="records-meta"></div>
-            <div class="records__ask">Was lege ich auf?</div>
+            <div class="records__ask" id="records-ask">Was lege ich auf?</div>
             <div class="records__artist" id="records-artist"></div>
             <div class="records__title" id="records-title"></div>
             <div class="records__detail" id="records-detail"></div>
             <div class="records__actions">
               <button type="button" class="records__button records__button--primary" id="records-played">Aufgelegt</button>
               <button type="button" class="records__button" id="records-next">Anderer Vorschlag</button>
+              <div class="records__note" id="records-note" aria-live="polite"></div>
             </div>
-            <div class="records__note" id="records-note" aria-live="polite"></div>
             <div class="records__recent-head">
               <div class="records__recent-label">Neu im Regal</div>
               <button type="button" class="records__all" id="records-browse-open">Alle Platten ›</button>
@@ -416,8 +416,10 @@
             <div class="records__browse-head">
               <div class="records__browse-info" id="records-browse-info"></div>
               <div class="records__browse-tools">
-                <button type="button" class="records__chip" data-order="artist">A–Z</button>
-                <button type="button" class="records__chip" data-order="added">Neueste</button>
+                <div class="segmented records__order" role="group" aria-label="Sortierung">
+                  <button type="button" class="segmented__item is-selected" data-order="artist">A–Z</button>
+                  <button type="button" class="segmented__item" data-order="added">Neueste</button>
+                </div>
                 <button type="button" class="records__chip" id="records-browse-jump" aria-pressed="false">A…Z springen</button>
                 <button type="button" class="records__chip records__chip--arrow" id="records-browse-prev" aria-label="Vorige Seite">‹</button>
                 <button type="button" class="records__chip records__chip--arrow" id="records-browse-next" aria-label="Nächste Seite">›</button>
