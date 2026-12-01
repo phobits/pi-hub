@@ -275,3 +275,103 @@ class RecordstoreReviewFixesTest(RecordstoreProviderTest):
         provider.play(9000007)
         lumen = [p for p in (provider.pick() for _ in range(300)) if p["id"] == 9000007]
         self.assertTrue(lumen and lumen[0]["plays"] == 1)
+
+
+class RecordsBrowseTest(RecordstoreProviderTest):
+    """Durchblättern: der Server sortiert und liefert genau eine Seite."""
+
+    def _many(self, n: int) -> list[dict]:
+        return [{"id": i, "artist": f"Band {i:03d}", "title": "X", "year": 2000, "cover": True,
+                 "added": f"2026-01-01T00:00:{i % 60:02d}+00:00" if i % 2 else None, "plays": 0}
+                for i in range(1, n + 1)]
+
+    def test_pages_of_eighteen_clamped(self) -> None:
+        self.http.add_response("GET", LIST, body=self._many(40))
+        provider = self._provider()
+        first = provider.browse(1, "artist")
+        self.assertEqual((first["count"], first["pages"], len(first["records"])), (40, 3, 18))
+        self.assertEqual(first["records"][0]["id"], 1)
+        last = provider.browse(99, "artist")
+        self.assertEqual((last["page"], [r["id"] for r in last["records"]]), (3, [37, 38, 39, 40]))
+        self.assertEqual(provider.browse(-5, "bogus")["page"], 1)
+        self.assertEqual(provider.browse(-5, "bogus")["order"], "artist")
+        self.assertEqual(len(self.http.calls), 1)  # Blättern fragt den pi5 nicht erneut
+
+    def test_artist_sort_uses_discogs_sort_name(self) -> None:
+        body = [
+            {"id": 1, "artist": "The Beatles", "artist_sort": "Beatles, The", "title": "Abbey Road", "cover": True},
+            {"id": 2, "artist": "abba", "title": "Gold", "cover": True},
+            {"id": 3, "artist": "Cream", "title": "Fresh", "cover": True},
+            {"id": 4, "artist": "Die + Ärzte", "artist_sort": "+ ärzte", "title": "Debil", "cover": True},
+        ]
+        self.http.add_response("GET", LIST, body=body)
+        page = self._provider().browse(1, "artist")
+        self.assertEqual([r["id"] for r in page["records"]], [2, 4, 1, 3])
+
+    def test_letter_jumps_to_its_page(self) -> None:
+        body = self._many(40) + [
+            {"id": 100, "artist": "Zappa", "title": "Z", "cover": True},
+            {"id": 101, "artist": "Die + Ärzte", "artist_sort": "+ ärzte", "title": "Debil", "cover": True},
+            {"id": 102, "artist": "2Pac", "title": "X", "cover": True},
+        ]
+        self.http.add_response("GET", LIST, body=body)
+        provider = self._provider()
+        page = provider.browse(1, "artist", "Z")
+        self.assertEqual((page["page"], page["records"][-1]["id"]), (3, 100))
+        self.assertEqual(page["letters"], ["#", "A", "B", "Z"])  # „+ ärzte“ zählt unter A
+        self.assertEqual(provider.browse(2, "artist", "Q")["page"], 2)  # kein Q: Seite bleibt
+        self.assertEqual(provider.browse(1, "added", "Z")["letters"], [])
+
+    def test_newest_compares_in_utc_and_hash_group_is_one_block(self) -> None:
+        body = [
+            # 10:30-08:00 = 18:30 UTC ist neuer als 19:00+02:00 = 17:00 UTC
+            {"id": 1, "artist": "B", "title": "x", "added": "2026-03-29T19:00:00+02:00", "cover": True},
+            {"id": 2, "artist": "A", "title": "x", "added": "2026-03-29T10:30:00-08:00", "cover": True},
+            {"id": 3, "artist": "C", "title": "x", "added": "kaputt", "cover": True},
+            {"id": 4, "artist": "Øystein", "title": "x", "cover": True},
+            {"id": 5, "artist": "2Pac", "title": "x", "cover": True},
+        ]
+        self.http.add_response("GET", LIST, body=body)
+        provider = self._provider()
+        self.assertEqual([r["id"] for r in provider.browse(1, "added")["records"]], [2, 1, 5, 4, 3])
+        self.assertEqual([r["id"] for r in provider.browse(1, "artist")["records"]], [5, 4, 2, 1, 3])
+
+    def test_sorted_list_is_reused_until_reload(self) -> None:
+        self.http.add_response("GET", LIST, body=RECORDS)
+        provider = self._provider()
+        provider.browse(1, "artist")
+        cached = provider._browse_cache["artist"][1]
+        provider.browse(1, "artist")
+        self.assertIs(provider._browse_cache["artist"][1], cached)
+        provider._good = list(provider._good)  # neu geladen
+        provider.browse(1, "artist")
+        self.assertIsNot(provider._browse_cache["artist"][1], cached)
+
+    def test_newest_first_then_undated(self) -> None:
+        self.http.add_response("GET", LIST, body=RECORDS)
+        page = self._provider().browse(1, "added")
+        self.assertEqual([r["id"] for r in page["records"]], [2, 1, 3])
+
+    def test_unreachable_is_none_and_demo_works(self) -> None:
+        self.http.add_error("GET", LIST, HttpError("weg"))
+        self.assertIsNone(self._provider().browse(1, "artist"))
+        demo = replace(self.config, recordstore=RecordstoreConfig(url="", timeout_seconds=3),
+                       app=replace(self.config.app, demo_mode=True))
+        self.assertEqual(self._provider(demo).browse(1, "artist")["count"], 9)
+
+
+class RecordsBrowseRouteTest(RecordsRouteTest):
+    def test_browse_route(self) -> None:
+        stub = _StubRecords()
+        stub.browse = lambda page, order, letter=None: None if page == 7 else {"page": page, "order": order,
+                                                                                 "letter": letter, "pages": 1,
+                                                                    "count": 0, "records": []}
+        client = self._client({"recordstore": stub})
+        local = {"REMOTE_ADDR": "127.0.0.1"}
+        ok = client.get("/api/records/browse?page=2&order=added", environ_overrides=local).get_json()
+        self.assertEqual((ok["ok"], ok["page"], ok["order"], ok["letter"]), (True, 2, "added", None))
+        jump = client.get("/api/records/browse?letter=K", environ_overrides=local).get_json()
+        self.assertEqual(jump["letter"], "K")
+        self.assertEqual(client.get("/api/records/browse?page=7", environ_overrides=local).status_code, 502)
+        self.assertEqual(client.get("/api/records/browse", environ_overrides={"REMOTE_ADDR": "10.0.0.9"}).status_code, 403)
+        self.assertEqual(self._client({}).get("/api/records/browse", environ_overrides=local).status_code, 404)

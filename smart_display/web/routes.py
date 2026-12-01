@@ -369,6 +369,19 @@ def create_blueprint() -> Blueprint:
         exclude = request.args.get("not", type=int)
         return jsonify({"ok": True, "pick": provider.pick(exclude)})
 
+    @blueprint.get("/api/records/browse")
+    @local_only
+    def records_browse():
+        """Eine Seite der ganzen Sammlung (Durchblättern), fertig sortiert."""
+        provider = current_app.extensions["smart_display"].get("recordstore")
+        if provider is None or not provider.enabled:
+            return jsonify({"ok": False, "message": "Plattensammlung nicht eingerichtet."}), 404
+        letter = request.args.get("letter") or None
+        page = provider.browse(request.args.get("page", 1, type=int) or 1, request.args.get("order", ""), letter)
+        if page is None:
+            return jsonify({"ok": False, "message": "Plattensammlung nicht erreichbar."}), 502
+        return jsonify({"ok": True, **page})
+
     @blueprint.post("/api/records/<int:rid>/played")
     @local_only
     def records_played(rid: int):

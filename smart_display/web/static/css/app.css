@@ -3661,8 +3661,27 @@ body[data-night="true"] .picker__sheet {
   color: var(--amber);
 }
 
+.records__recent-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 6px;
+}
+
+.records__all {
+  min-height: 44px;
+  padding: 0 4px 0 16px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  font: 600 16px/1 var(--font);
+}
+
+.records__all:active {
+  color: var(--ink);
+}
+
 .records__recent-label {
-  margin-top: 14px;
   font-size: 15px;
   font-weight: 500;
   color: var(--ink-3);
@@ -3688,4 +3707,139 @@ body[data-night="true"] .picker__sheet {
 .records__tile .records__blank {
   padding: 8px;
   font-size: 12px;
+}
+
+/* Durchblättern: ersetzt Bühne und Seite. 6 × 3 Cover à 140 px, flach — keine
+   Schatten, kein 3D, keine Übergänge: der Zero malt 18 Bilder, mehr nicht. */
+.records__browse {
+  display: none;
+  grid-column: 1 / -1;
+  align-self: stretch;
+  flex-direction: column;
+}
+
+.records[data-browse="open"] {
+  background: none;
+}
+
+.records[data-browse="open"] .records__stage,
+.records[data-browse="open"] .records__side {
+  display: none;
+}
+
+.records[data-browse="open"][data-state="ok"] .records__browse,
+.records[data-browse="open"][data-state="stale"] .records__browse {
+  display: flex;
+}
+
+.records__browse-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 56px;
+}
+
+.records__browse-info {
+  font-size: 17px;
+  font-weight: 500;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.records__browse-info[data-tone="warn"] {
+  color: var(--amber);
+}
+
+.records__browse-tools {
+  display: flex;
+  gap: 8px;
+}
+
+.records__chip {
+  min-width: 52px;
+  min-height: 48px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font: 600 17px/1 var(--font);
+}
+
+.records__chip[aria-pressed="true"] {
+  background: var(--surface-3);
+  color: var(--ink);
+}
+
+.records__chip--arrow {
+  font-size: 24px;
+}
+
+.records__chip--done {
+  margin-left: 8px;
+  background: var(--surface-3);
+  color: var(--ink);
+}
+
+.records__chip:active {
+  background: var(--surface);
+}
+
+.records__chip:disabled {
+  color: var(--ink-3);
+  background: var(--surface-2);
+}
+
+.records__browse-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 140px);
+  grid-auto-rows: 140px;
+  gap: 12px;
+  justify-content: center;
+  margin-top: 16px;
+}
+
+.records__browse-grid .records__tile {
+  width: 140px;
+  height: 140px;
+}
+
+/* Buchstaben-Sprung: ersetzt das Raster, 9 × 3 große Tasten. */
+.records__browse-letters {
+  display: none;
+  grid-template-columns: repeat(9, 92px);
+  grid-auto-rows: 140px;
+  gap: 12px;
+  justify-content: center;
+  margin-top: 16px;
+}
+
+.records__browse[data-letters="open"] .records__browse-grid {
+  display: none;
+}
+
+.records__browse[data-letters="open"] .records__browse-letters {
+  display: grid;
+}
+
+.records__letter {
+  border: 0;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  color: var(--ink);
+  font: 600 34px/1 var(--font-display);
+}
+
+.records__letter:active {
+  background: var(--surface-3);
+}
+
+.records__letter:disabled {
+  background: transparent;
+  color: var(--ink-3);
+}
+
+.records__browse-grid .records__blank {
+  padding: 10px;
+  font-size: 14px;
 }

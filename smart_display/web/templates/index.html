@@ -405,8 +405,27 @@
               <button type="button" class="records__button" id="records-next">Anderer Vorschlag</button>
             </div>
             <div class="records__note" id="records-note" aria-live="polite"></div>
-            <div class="records__recent-label">Neu im Regal</div>
+            <div class="records__recent-head">
+              <div class="records__recent-label">Neu im Regal</div>
+              <button type="button" class="records__all" id="records-browse-open">Alle Platten ›</button>
+            </div>
             <div class="records__recent" id="records-recent"></div>
+          </div>
+          <!-- Durchblättern: eine Seite mit 18 Covern vom Server, Wischen blättert. -->
+          <div class="records__browse" id="records-browse">
+            <div class="records__browse-head">
+              <div class="records__browse-info" id="records-browse-info"></div>
+              <div class="records__browse-tools">
+                <button type="button" class="records__chip" data-order="artist">A–Z</button>
+                <button type="button" class="records__chip" data-order="added">Neueste</button>
+                <button type="button" class="records__chip" id="records-browse-jump" aria-pressed="false">A…Z springen</button>
+                <button type="button" class="records__chip records__chip--arrow" id="records-browse-prev" aria-label="Vorige Seite">‹</button>
+                <button type="button" class="records__chip records__chip--arrow" id="records-browse-next" aria-label="Nächste Seite">›</button>
+                <button type="button" class="records__chip records__chip--done" id="records-browse-close">Fertig</button>
+              </div>
+            </div>
+            <div class="records__browse-grid" id="records-browse-grid"></div>
+            <div class="records__browse-letters" id="records-browse-letters"></div>
           </div>
         </section>
       </div>

@@ -23,6 +23,7 @@ import random
 import re
 import threading
 import time
+import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -41,6 +42,10 @@ STALE_MAX_AGE_SECONDS = 600.0
 MAX_BYTES = 4_000_000
 MAX_RECORDS = 20_000
 RECENT = 4  # so viele zeigt der Screen (RECORDS_RECENT in app.js)
+# Durchblättern: eine Seite = 6 × 3 Cover. Der Server sortiert und schneidet,
+# der Zero bekommt nie mehr als eine Seite.
+BROWSE_PAGE = 18
+BROWSE_ORDERS = ("artist", "added")
 # Nach einem Netzfehler fragt der Zero den pi5 so lange gar nicht: sonst warten
 # fünf Cover-Anfragen hintereinander auf denselben toten Host und belegen
 # Waitress-Threads, die /api/state und /health brauchen.
@@ -75,6 +80,7 @@ def _record(raw: Any) -> dict[str, Any] | None:
     plays = raw.get("plays")
     color = raw.get("color")
     added = raw.get("added")
+    sort = raw.get("artist_sort")
     return {
         "id": rid,
         "artist": str(raw.get("artist") or "")[:200],
@@ -84,6 +90,8 @@ def _record(raw: Any) -> dict[str, Any] | None:
         "cover": raw.get("cover") is True,
         "added": added if isinstance(added, str) else None,
         "plays": plays if isinstance(plays, int) and not isinstance(plays, bool) and plays >= 0 else 0,
+        # Sortiername von Discogs („Beatles, The“), wie die Wand im recordstore.
+        "sort": str(sort)[:200] if isinstance(sort, str) and sort else None,
     }
 
 
@@ -111,6 +119,9 @@ class RecordstoreProvider:
         self._good_stamp: str | None = None
         self._demo_plays: dict[int, int] = {}
         self._down_until = float("-inf")
+        # Sortierte Liste je Reihenfolge, gültig bis _good ersetzt wird: Blättern
+        # sortiert auf dem Zero nicht bei jedem Wisch die ganze Sammlung neu.
+        self._browse_cache: dict[str, tuple[list[dict[str, Any]], list[dict[str, Any]], list[str]]] = {}
 
     # ---- Konfiguration ----------------------------------------------------
 
@@ -155,6 +166,63 @@ class RecordstoreProvider:
         """Ein neuer Vorschlag aus den zuletzt geladenen Platten (ohne Abruf)."""
         records = self._demo_records() if self.demo else (self._good or [])
         return self._choose(records, exclude)
+
+    def browse(self, page: int, order: str, letter: str | None = None) -> dict[str, Any] | None:
+        """Eine Seite der ganzen Sammlung, sortiert nach Künstler oder Neuheit.
+
+        ``letter`` (nur bei Künstler-Sortierung, „A“–„Z“ oder „#“) springt auf
+        die Seite mit dem ersten Künstler dieses Buchstabens; ``page`` zählt dann nicht.
+
+        Nutzt die zuletzt geladenen Platten; nur wenn noch nie geladen wurde,
+        fragt es einmal (über ``status``, also mit Cache und Back-off).
+        ``None``: keine Platten verfügbar.
+        """
+        if not self.enabled:
+            return None
+        if self.demo:
+            records = self._demo_records()
+        else:
+            if self._good is None:
+                self.status()
+            records = self._good
+        if records is None:
+            return None
+        order = order if order in BROWSE_ORDERS else BROWSE_ORDERS[0]
+        ordered, firsts = self._sorted(records, order)
+        pages = max(1, -(-len(ordered) // BROWSE_PAGE))
+        letters: list[str] = []
+        if order == "artist":
+            letters = sorted(set(firsts), key=lambda c: (c != "#", c))
+            if letter in letters:
+                page = firsts.index(letter) // BROWSE_PAGE + 1
+        page = min(max(page, 1), pages)
+        start = (page - 1) * BROWSE_PAGE
+        return {
+            "count": len(ordered),
+            "order": order,
+            "page": page,
+            "pages": pages,
+            "letters": letters,
+            "records": ordered[start:start + BROWSE_PAGE],
+        }
+
+    def _sorted(self, records: list[dict[str, Any]], order: str) -> tuple[list[dict[str, Any]], list[str]]:
+        cached = self._browse_cache.get(order)
+        if cached is not None and cached[0] is records:
+            return cached[1], cached[2]
+        if order == "added":
+            # Neueste zuerst (in UTC: Discogs liefert lokale Offsets); ohne
+            # lesbares Datum ans Ende, dort nach Künstler.
+            stamped = [(_added_utc(r), r) for r in records]
+            dated = [r for _, r in sorted((p for p in stamped if p[0]), key=lambda p: p[0], reverse=True)]
+            ordered = dated + sorted((r for t, r in stamped if not t), key=_artist_key)
+            firsts: list[str] = []
+        else:
+            ordered = sorted(records, key=_artist_key)
+            firsts = [_letter(r) for r in ordered]
+        if not self.demo:  # Demo baut die Liste bei jedem Aufruf neu
+            self._browse_cache[order] = (records, ordered, firsts)
+        return ordered, firsts
 
     def _demo_records(self) -> list[dict[str, Any]]:
         return [{**r, "cover": False, "added": None, "plays": r["plays"] + self._demo_plays.get(r["id"], 0)}
@@ -280,6 +348,32 @@ class RecordstoreProvider:
     @staticmethod
     def _result(status: str, data: Any, updated_at: str | None, message: str = "") -> dict[str, Any]:
         return {"status": status, "updated_at": updated_at, "message": message, "data": data}
+
+
+def _fold(text: str) -> str:
+    """Grob wie ``Intl.Collator`` der recordstore-Wand: „Ärzte“ bei A,
+    Satzzeichen („+ ärzte“) zählen nicht."""
+    plain = unicodedata.normalize("NFKD", text.casefold())
+    return "".join(c for c in plain if c.isalnum() or c == " ").strip()
+
+
+def _letter(record: dict[str, Any]) -> str:
+    """Sprungbuchstabe: erster Buchstabe des Sortiernamens, Ziffern und Rest „#“."""
+    first = _fold(record.get("sort") or record["artist"])[:1]
+    return first.upper() if "a" <= first <= "z" else "#"
+
+
+def _added_utc(record: dict[str, Any]) -> datetime | None:
+    try:
+        stamp = datetime.fromisoformat(record["added"] or "")
+    except ValueError:
+        return None
+    return stamp.astimezone(timezone.utc) if stamp.tzinfo else stamp.replace(tzinfo=timezone.utc)
+
+
+def _artist_key(record: dict[str, Any]) -> tuple:
+    # „#“ (Ziffern, Ø, Kyrillisch …) als ein Block vorne, damit der Sprung alle findet.
+    return (_letter(record) != "#", _fold(record.get("sort") or record["artist"]), record["year"] or 9999, _fold(record["title"]), record["id"])
 
 
 def _shrink(body: bytes, size: int) -> bytes:

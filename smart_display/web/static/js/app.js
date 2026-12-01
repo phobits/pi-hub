@@ -774,6 +774,16 @@
     recordsNext: document.getElementById("records-next"),
     recordsNote: document.getElementById("records-note"),
     recordsRecent: document.getElementById("records-recent"),
+    recordsBrowseOpen: document.getElementById("records-browse-open"),
+    recordsBrowseInfo: document.getElementById("records-browse-info"),
+    recordsBrowsePrev: document.getElementById("records-browse-prev"),
+    recordsBrowseNext: document.getElementById("records-browse-next"),
+    recordsBrowseClose: document.getElementById("records-browse-close"),
+    recordsBrowseGrid: document.getElementById("records-browse-grid"),
+    recordsBrowse: document.getElementById("records-browse"),
+    recordsBrowseJump: document.getElementById("records-browse-jump"),
+    recordsBrowseLetters: document.getElementById("records-browse-letters"),
+    recordsBrowseOrders: Array.from(document.querySelectorAll("#records-browse [data-order]")),
     pi5Detail: document.getElementById("pi5-detail"),
     pi5Host: document.getElementById("pi5-host"),
     pi5Meta: document.getElementById("pi5-meta"),
@@ -3631,12 +3641,20 @@
   let recordsRenderedKey = "";
   let recordsNoteTimer = null;
   let recordsPlayedLock = null; // Platte, deren „Aufgelegt“ gerade gezählt wurde
+  // Durchblättern: der Server schickt eine fertige Seite (18 Platten), der
+  // Zero hält nie die ganze Sammlung. Nur die zuletzt angefragte Seite zählt.
+  // `want`: die gerade angefragte Seite — zwei schnelle Wische zählen von ihr
+  // aus weiter, nicht von der noch angezeigten.
+  const recordsBrowse = { open: false, page: 1, pages: 1, order: "artist", seq: 0, letters: [], want: null };
+  const RECORDS_LETTERS = ["#", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
 
   function recordsCoverNode(record, large) {
     if (record.cover) {
       const img = document.createElement("img");
       img.alt = "";
       img.decoding = "async";
+      // Sonst zieht ein Wisch übers Cover das Bild (Drag) statt zu blättern.
+      img.draggable = false;
       img.src = `/media/records/${record.id}.jpg${large ? "?size=l" : ""}`;
       // Kein Cover vom pi5 (gelöscht, weg): ruhige Fläche statt Bruch-Symbol.
       img.addEventListener("error", () => img.replaceWith(recordsBlank(record)), { once: true });
@@ -3698,6 +3716,11 @@
     if (key === recordsRenderedKey) return;
     recordsRenderedKey = key;
     nodes.records.dataset.state = data && data.count === 0 ? "empty" : state;
+    // Ohne Daten ist das Raster unsichtbar und „Fertig“ weg: zu, damit es
+    // nicht später ungefragt wieder aufgeht.
+    if (recordsBrowse.open && nodes.records.dataset.state !== "ok" && nodes.records.dataset.state !== "stale") {
+      setRecordsBrowseOpen(false);
+    }
     if (!data) {
       nodes.recordsMessageTitle.textContent = state === "loading" ? "Platten werden geladen" : "Plattensammlung nicht erreichbar";
       const stamp = result && formatStamp(result.updated_at);
@@ -3715,19 +3738,120 @@
       : count;
     if (!recordsPick && data.pick) recordsPick = data.pick;
     renderRecordsPick();
-    nodes.recordsRecent.replaceChildren(...(data.recent || []).slice(0, RECORDS_RECENT).map((record) => {
+    nodes.recordsRecent.replaceChildren(
+      ...(data.recent || []).slice(0, RECORDS_RECENT).map((record) => recordsTile(record)),
+    );
+  }
+
+  function recordsTile(record, onPick) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "records__tile";
+    button.setAttribute("aria-label", `${record.artist} – ${record.title}`);
+    button.append(recordsCoverNode(record, false));
+    button.addEventListener("click", () => {
+      recordsPick = record;
+      renderRecordsPick();
+      setRecordsNote("");
+      if (onPick) onPick();
+    });
+    return button;
+  }
+
+  function setRecordsBrowseOpen(open) {
+    recordsBrowse.open = open;
+    recordsBrowse.seq += 1; // eine noch laufende Seite verfällt
+    recordsBrowse.want = null;
+    nodes.records.dataset.browse = open ? "open" : "";
+    setRecordsLettersOpen(false);
+    if (open) {
+      loadRecordsBrowse(recordsBrowse.page);
+    } else {
+      // Bilder raus: der Screen hält dann nur die eine Bühne im Speicher.
+      nodes.recordsBrowseGrid.replaceChildren();
+    }
+  }
+
+  function renderRecordsBrowseTools() {
+    const { page, pages, order } = recordsBrowse;
+    nodes.recordsBrowsePrev.disabled = page <= 1;
+    nodes.recordsBrowseNext.disabled = page >= pages;
+    // Springen gibt es nur alphabetisch: bei „Neueste“ hat ein Buchstabe keinen Ort.
+    nodes.recordsBrowseJump.hidden = order !== "artist";
+    nodes.recordsBrowseOrders.forEach((button) => {
+      button.setAttribute("aria-pressed", String(button.dataset.order === order));
+    });
+  }
+
+  // Buchstaben statt Raster: nur 27 Tasten, die Cover der Seite bleiben stehen.
+  function setRecordsLettersOpen(open) {
+    nodes.recordsBrowse.dataset.letters = open ? "open" : "";
+    nodes.recordsBrowseJump.setAttribute("aria-pressed", String(open));
+    if (!open) {
+      nodes.recordsBrowseLetters.replaceChildren();
+      return;
+    }
+    const present = new Set(recordsBrowse.letters);
+    nodes.recordsBrowseLetters.replaceChildren(...RECORDS_LETTERS.map((letter) => {
       const button = document.createElement("button");
       button.type = "button";
-      button.className = "records__tile";
-      button.setAttribute("aria-label", `${record.artist} – ${record.title}`);
-      button.append(recordsCoverNode(record, false));
+      button.className = "records__letter";
+      button.textContent = letter;
+      button.disabled = !present.has(letter);
       button.addEventListener("click", () => {
-        recordsPick = record;
-        renderRecordsPick();
-        setRecordsNote("");
+        setRecordsLettersOpen(false);
+        loadRecordsBrowse(1, letter);
       });
       return button;
     }));
+  }
+
+  // Sortierung und Seite gelten erst, wenn die Antwort da ist: schlägt sie
+  // fehl, passen Knöpfe und Raster weiter zusammen.
+  async function loadRecordsBrowse(page, letter, order = recordsBrowse.order) {
+    const seq = ++recordsBrowse.seq;
+    recordsBrowse.want = page;
+    const jump = letter ? `&letter=${encodeURIComponent(letter)}` : "";
+    const result = await fetchJson(`/api/records/browse?page=${page}&order=${order}${jump}`);
+    if (seq !== recordsBrowse.seq || !recordsBrowse.open) return;
+    recordsBrowse.want = null;
+    if (!result || !result.ok) {
+      nodes.recordsBrowseInfo.textContent = (result && result.message) || "Seite nicht ladbar.";
+      nodes.recordsBrowseInfo.dataset.tone = "warn";
+      return;
+    }
+    recordsBrowse.order = result.order || order;
+    recordsBrowse.page = result.page;
+    recordsBrowse.pages = result.pages;
+    recordsBrowse.letters = result.letters || [];
+    const count = `${result.count.toLocaleString(LOCALE)} ${result.count === 1 ? "Platte" : "Platten"}`;
+    nodes.recordsBrowseInfo.textContent = result.pages > 1 ? `${count} · Seite ${result.page} von ${result.pages}` : count;
+    nodes.recordsBrowseInfo.dataset.tone = "";
+    renderRecordsBrowseTools();
+    nodes.recordsBrowseGrid.replaceChildren(
+      ...result.records.map((record) => recordsTile(record, () => setRecordsBrowseOpen(false))),
+    );
+  }
+
+  function pageRecordsBrowse(step) {
+    const target = (recordsBrowse.want ?? recordsBrowse.page) + step;
+    if (!recordsBrowse.open || target < 1 || target > recordsBrowse.pages) return;
+    setRecordsLettersOpen(false);
+    loadRecordsBrowse(target);
+  }
+
+  function setRecordsBrowseOrder(order) {
+    if (order === recordsBrowse.order) return;
+    setRecordsLettersOpen(false);
+    loadRecordsBrowse(1, null, order);
+  }
+
+  // Im Raster blättert ein waagrechter Wisch die Seiten statt der Screens
+  // (beginPageSwipe lässt es aus); dieselben Schwellen wie beim Screen-Wisch.
+  function finishRecordsBrowseSwipe({ dx, dy }) {
+    if (Math.abs(dx) < SWIPE_MIN_X || Math.abs(dx) < Math.abs(dy) * SWIPE_AXIS_RATIO) return;
+    suppressClickUntil = performance.now() + 150;
+    pageRecordsBrowse(dx < 0 ? 1 : -1);
   }
 
   async function loadRecords() {
@@ -4048,6 +4172,8 @@
     }
     if (target !== "records") {
       stopRecordsRefresh();
+      // Wer wiederkommt, sieht wieder den Vorschlag.
+      if (recordsBrowse.open) setRecordsBrowseOpen(false);
     }
     syncTransit();
     // Both progress renderers are gated on the visible screen, so repaint the
@@ -4206,6 +4332,7 @@
   }
 
   function beginPageSwipe({ target }) {
+    if (target && target.closest && target.closest(".records__browse-grid, .records__browse-letters")) return false;
     return !(screensaverActive || swipeTargetIsInteractive(target));
   }
 
@@ -5384,6 +5511,20 @@
       nodes.weatherScreen.setAttribute("inert", "");
       nodes.recordsPlayed.addEventListener("click", markRecordPlayed);
       nodes.recordsNext.addEventListener("click", nextRecord);
+      nodes.recordsBrowseOpen.addEventListener("click", () => setRecordsBrowseOpen(true));
+      nodes.recordsBrowseClose.addEventListener("click", () => setRecordsBrowseOpen(false));
+      nodes.recordsBrowsePrev.addEventListener("click", () => pageRecordsBrowse(-1));
+      nodes.recordsBrowseNext.addEventListener("click", () => pageRecordsBrowse(1));
+      nodes.recordsBrowseJump.addEventListener("click", () => {
+        setRecordsLettersOpen(nodes.recordsBrowse.dataset.letters !== "open");
+      });
+      nodes.recordsBrowseOrders.forEach((button) => {
+        button.addEventListener("click", () => setRecordsBrowseOrder(button.dataset.order));
+      });
+      createGestureTracker(nodes.recordsBrowseGrid, {
+        onBegin: () => !screensaverActive,
+        onFinish: finishRecordsBrowseSwipe,
+      });
       createGestureTracker(nodes.screenStage, {
         onBegin: beginPageSwipe,
         onFinish: finishPageSwipe,
