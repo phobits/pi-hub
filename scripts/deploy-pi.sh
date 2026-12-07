@@ -17,7 +17,7 @@
 #   bash scripts/deploy-pi.sh --dry-run        # zeigt nur, was sich ändern würde
 #   bash scripts/deploy-pi.sh --force-restart  # Restart erzwingen (Gerät driftet)
 #
-# Der Restart ist bedingt, weil /ship dieses Skript bei JEDEM Ship aufruft. Doku,
+# Der Restart ist bedingt, weil /ship-it dieses Skript bei JEDEM Ship aufruft. Doku,
 # Tests und CI erreichen das Gerät gar nicht erst (RSYNC_SKIP unten) — rsync
 # überträgt dann nichts, und das Panel bleibt an. Sobald rsync irgendeine Datei
 # überträgt oder löscht, ist sie per Definition geräterelevant: Neustart. Das
@@ -106,7 +106,7 @@ fi
 
 # Erreichbarkeit zuerst: dieses Skript läuft ab jetzt bei jedem Ship, auch wenn
 # der Pi aus ist. Ein schlafendes Gerät ist kein kaputter Ship — aber auch kein
-# grüner. Eigener Exit-Code, damit /ship das unterscheiden kann.
+# grüner. Eigener Exit-Code, damit /ship-it das unterscheiden kann.
 if ! ssh_err="$(ssh -o ConnectTimeout=10 -o BatchMode=yes "$PI_HOST" true 2>&1)"; then
     echo "WARNUNG: ${PI_HOST} nicht erreichbar — es wurde NICHTS deployed." >&2
     # Die Ursache mit ausgeben: ein geänderter Hostkey oder ein abgelaufener

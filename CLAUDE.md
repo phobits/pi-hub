@@ -52,7 +52,7 @@ python3 -m unittest tests.test_calendar_formatting.TestClass.test_method
 
 There is no linter or formatter wired up, and no `dev` extras installed — `pyproject.toml`'s `[project.optional-dependencies].dev` is empty. Don't introduce one without asking.
 
-When the diff touches `smart_display/web/static/css/`, `smart_display/web/templates/` or `smart_display/watch_faces.py`, **also validate visually at 1024x600** — not just logically. `scripts/screenshot-states.py OUT_DIR` (Playwright, demo server on :8090) renders every face and state (`--only pi5` renders just the scenarios with that name prefix); `scripts/take-screenshots.sh` only does the six README faces. Diffs outside those paths don't need it. Touch-gesture changes (`createGestureTracker` and its users in `app.js` — stage, screensaver, and the records browse grid — the screen order, the weather controls or the warning overlay) run `scripts/check-gestures.py` (WebKit + Chromium, `--self-test`) before and after. Changes to the state poll, `formatStamp`, `renderStatusRail`, the empty/behind texts, warning visibility or the weather chart's time axis run `scripts/check-freshness.py` (same engines; `--self-test` serves the v0.11.4 `app.js` and requires every positive case to fail against it). All of this is a development step, **not** a `/ship` gate: the screenshot scripts drive headless Chromium, and even Playwright's WebKit is not the device's WPE build, so their output is never evidence about the panel. The pre-merge checks in `AGENTS.md` (`compileall` + `unittest`) are the only ship gates in this repo.
+When the diff touches `smart_display/web/static/css/`, `smart_display/web/templates/` or `smart_display/watch_faces.py`, **also validate visually at 1024x600** — not just logically. `scripts/screenshot-states.py OUT_DIR` (Playwright, demo server on :8090) renders every face and state (`--only pi5` renders just the scenarios with that name prefix); `scripts/take-screenshots.sh` only does the six README faces. Diffs outside those paths don't need it. Touch-gesture changes (`createGestureTracker` and its users in `app.js` — stage, screensaver, and the records browse grid — the screen order, the weather controls or the warning overlay) run `scripts/check-gestures.py` (WebKit + Chromium, `--self-test`) before and after. Changes to the state poll, `formatStamp`, `renderStatusRail`, the empty/behind texts, warning visibility or the weather chart's time axis run `scripts/check-freshness.py` (same engines; `--self-test` serves the v0.11.4 `app.js` and requires every positive case to fail against it). All of this is a development step, **not** a `/ship-it` gate: the screenshot scripts drive headless Chromium, and even Playwright's WebKit is not the device's WPE build, so their output is never evidence about the panel. The pre-merge checks in `AGENTS.md` (`compileall` + `unittest`) are the only ship gates in this repo.
 
 ## Architecture
 
@@ -109,7 +109,7 @@ Env-var → config-key mapping lives in `_apply_env_overrides`. `CALENDAR_NAME` 
 - Night window: `smart_display/night.py` is the source of truth, `app.js` mirrors `parseHhmm`/`isNightMinutes`. The server renders `data-night` for the first frame; the minute tick re-evaluates client-side.
 - `system.time_synced` and `timers` are injected at request time by `_with_runtime_flags` in `routes.py`; they are not part of what `StateStore` persists.
 
-## Post-ship deploy (runs as part of `/ship`)
+## Post-ship deploy (runs as part of `/ship-it`)
 
 After a successful push, deploy to the Pi:
 
