@@ -43,6 +43,10 @@
   // than a phone flick, and 800 ms rejected careful gestures outright.
   const SWIPE_MAX_MS = 1500;
   const SWIPE_AXIS_RATIO = 1.3;
+  // #41: a swipe down that starts this close to the top edge opens the quick
+  // sheet. Whether the Waveshare panel reports touches this high is what step 1
+  // of #41 tests on the device.
+  const SHEET_EDGE_PX = 60;
   const lastRenderedSectionKeys = {
     weather: "",
     calendar: "",
@@ -4505,10 +4509,15 @@
     return !(screensaverActive || swipeTargetIsInteractive(target));
   }
 
-  function finishPageSwipe({ dx, dy }) {
+  function finishPageSwipe({ startY, dx, dy }) {
+    const vertical = Math.abs(dy) > Math.abs(dx) * SWIPE_AXIS_RATIO;
     // Ticket #2/#3: a clear upward swipe opens the quick sheet. Same length
     // and axis-ratio thresholds as the horizontal page swipe, mirrored.
-    if (-dy >= SWIPE_MIN_X && Math.abs(dy) > Math.abs(dx) * SWIPE_AXIS_RATIO) {
+    // #41: so does a swipe down that starts in the top strip. Either way a
+    // drag inside a scrolling pi5 list is that list's scroll.
+    const up = -dy >= SWIPE_MIN_X && vertical;
+    const downFromTop = startY <= SHEET_EDGE_PX && dy >= SWIPE_MIN_X && vertical;
+    if (up || downFromTop) {
       if (pageSwipeInScroller) return;
       suppressClickUntil = performance.now() + 150;
       openQuickSheet();

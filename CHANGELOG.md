@@ -11,6 +11,15 @@ Commit einzeln aufzuführen.
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-08
+
+### Hinzugefügt
+- Schnellmenü per Wisch nach unten vom oberen Rand (#41, Schritt 1): Ein Wisch
+  nach unten, der in den obersten 60 px beginnt, öffnet das Schnellmenü. Damit
+  wird am Panel geprüft, ob die Oberkante Berührungen zuverlässig meldet, bevor
+  das Sheet nach oben wandert und unten ein Home-Balken entsteht. Wisch nach
+  oben und Griff funktionieren unverändert.
+
 ## [0.26.0] - 2026-12-08
 
 ### Geändert

@@ -272,6 +272,18 @@ for fam in FAMILIES:
         if not await run.page.evaluate(SHEET_OPEN):
             return "sheet closed"
 
+    @case(f"stage: swipe down from the top edge opens the quick sheet ({fam})")
+    async def _stage_sheet_top(run: Run, fam=fam):
+        # #41: only from the top strip — the same swipe lower down does nothing.
+        await run.fresh()
+        await run.gesture("#screen-stage", fam, [[500, 200], [500, 300], [500, 400]])
+        lower = await run.page.evaluate(SHEET_OPEN)
+        await run.gesture("#screen-stage", fam, [[500, 20], [500, 120], [500, 220]])
+        top = await run.page.evaluate(SHEET_OPEN)
+        screen = await run.page.evaluate(SCREEN)
+        if lower or not top or screen != "home":
+            return f"lower={lower} top={top} screen={screen}"
+
     @case(f"stage: cancelled qualified swipe still pages ({fam})")
     async def _stage_cancel(run: Run, fam=fam):
         await run.fresh()

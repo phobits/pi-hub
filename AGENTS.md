@@ -98,8 +98,9 @@ Wichtige aktuelle UI-Entscheidungen:
 - Die Hero-Uhr ist per Touch umschaltbar zwischen `flip` (Standard), `lcd`, `pulse`, `qlocktwo`, `qlocktwo-ooe` und `analog`. Start-Face kommt aus `app.watch_face` bzw. `APP_WATCH_FACE`, die Nutzerwahl persistiert im `localStorage` — kein Server-Roundtrip.
 - Display-Größen (Flip-Ziffern, Puls, Temperatur, Spotify-Titel, Screensaver-Uhr) stehen in `"Inter Display", "Inter"`. Hat das Gerät kein Inter Display (fonts-inter < 4.0), fällt es auf Inter zurück — gleiche Metrik, etwas breitere Glyphen, kein Bruch.
 
-**Schnellmenü (Sheet von unten).** Wisch nach oben oder Tipp auf den Griff am
-unteren Rand öffnet ein Sheet mit Uhr-Stil, Nachtmodus (Timer nur mit `APP_TIMERS_ENABLED`, #40), einem Chip, der
+**Schnellmenü (Sheet von unten).** Wisch nach oben, Tipp auf den Griff am
+unteren Rand oder — seit #41, Schritt 1 — ein Wisch nach unten, der in den obersten
+60 px beginnt (`SHEET_EDGE_PX`), öffnet ein Sheet mit Uhr-Stil, Nachtmodus (Timer nur mit `APP_TIMERS_ENABLED`, #40), einem Chip, der
 den Screensaver sofort startet (normaler Tipp, kein Halten — harmlos und per
 Tipp auf die Uhr rückgängig), und den beiden Power-Aktionen. Der Griff (44×4 px, Trefferfläche 120×26 px) ist **kein**
 Seitenindikator: Er zeigt eine Kante, die sich hochziehen lässt, und liegt in
