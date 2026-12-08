@@ -99,7 +99,7 @@ Wichtige aktuelle UI-Entscheidungen:
 - Display-Größen (Flip-Ziffern, Puls, Temperatur, Spotify-Titel, Screensaver-Uhr) stehen in `"Inter Display", "Inter"`. Hat das Gerät kein Inter Display (fonts-inter < 4.0), fällt es auf Inter zurück — gleiche Metrik, etwas breitere Glyphen, kein Bruch.
 
 **Schnellmenü (Sheet von unten).** Wisch nach oben oder Tipp auf den Griff am
-unteren Rand öffnet ein Sheet mit Timer, Uhr-Stil, Nachtmodus, einem Chip, der
+unteren Rand öffnet ein Sheet mit Uhr-Stil, Nachtmodus (Timer nur mit `APP_TIMERS_ENABLED`, #40), einem Chip, der
 den Screensaver sofort startet (normaler Tipp, kein Halten — harmlos und per
 Tipp auf die Uhr rückgängig), und den beiden Power-Aktionen. Der Griff (44×4 px, Trefferfläche 120×26 px) ist **kein**
 Seitenindikator: Er zeigt eine Kante, die sich hochziehen lässt, und liegt in
@@ -107,7 +107,13 @@ der Body-Padding-Zone, damit er auf keinem Screen etwas überdeckt. Power-Aktion
 nur mit 2-s-Halten, nie per Tipp; ohne `APP_ALLOW_SHUTDOWN=true` sind sie
 deaktiviert und sagen warum.
 
-**Timer.** Ein laufender Timer ist ein Chip in der Statusleiste der rechten
+**Timer — abgeschaltet (#40).** Ohne Lautsprecher hatte der Timer keine
+Verwendung; er ist per `APP_TIMERS_ENABLED` (Standard `false`) aus, nicht
+gelöscht. Aus heißt: kein Timer-Abschnitt im Schnellmenü (die übrigen drei
+Spalten rücken zusammen), die Timer-Routen lehnen mit 404 ab, `/api/state`
+liefert `timers: []` — auch über einen alten Timer im Cache, damit weder Chip
+noch Screensaver-Zeile noch Alarm erscheinen. Mit `true` gilt alles Folgende
+unverändert. Ein laufender Timer ist ein Chip in der Statusleiste der rechten
 Spalte (überdeckt nie die Uhr) und eine Zeile im Screensaver — beides tabellarische Ziffern, 1-Hz-Tick nur solange ein Timer
 lebt. Der Alarm ist Vollbild, pulsiert per Opacity (billig) und endet von selbst
 nach 10 Minuten; er hat Vorrang vor dem Screensaver. Ohne Lautsprecher bleibt er

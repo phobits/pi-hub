@@ -43,7 +43,8 @@ def create_app(
     app_config.screensaver_local_dir.mkdir(parents=True, exist_ok=True)
 
     state_store = StateStore(app_config)
-    timer_service = TimerService(state_store)
+    # #40: no service = no timers anywhere (routes refuse, state says []).
+    timer_service = TimerService(state_store) if app_config.app.timers_enabled else None
     power_controller = PowerController(allowed=app_config.app.allow_shutdown)
     kiosk_watchdog = KioskWatchdog(state_path=app_config.app.data_dir / "kiosk-watchdog.json")
     image_cache = ImageCache(

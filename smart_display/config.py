@@ -35,6 +35,9 @@ class AppSection:
     # Ticket #2: gate for POST /api/system/{shutdown,reboot}. Only the Pi's
     # .env sets this — the local demo must never halt a dev machine.
     allow_shutdown: bool = False
+    # #40: the timer (#3) is switched off, not deleted — the panel has no
+    # speaker, so a silent countdown had no use. True brings it all back.
+    timers_enabled: bool = False
 
 
 @dataclass(slots=True)
@@ -249,6 +252,7 @@ def load_config_from_mapping(
             night_from=str(app_data.get("night_from", "22:30") or ""),
             night_to=str(app_data.get("night_to", "06:00") or ""),
             allow_shutdown=parse_bool(app_data.get("allow_shutdown", False)),
+            timers_enabled=parse_bool(app_data.get("timers_enabled", False)),
         ),
         weather=WeatherConfig(
             enabled=parse_bool(mapping.get("weather", {}).get("enabled", True)),
@@ -568,6 +572,7 @@ def _apply_env_overrides(config: dict[str, Any], env: dict[str, str]) -> None:
         "APP_NIGHT_FROM": ("app", "night_from"),
         "APP_NIGHT_TO": ("app", "night_to"),
         "APP_ALLOW_SHUTDOWN": ("app", "allow_shutdown"),
+        "APP_TIMERS_ENABLED": ("app", "timers_enabled"),
         "WEATHER_ENABLED": ("weather", "enabled"),
         "WEATHER_PROVIDER": ("weather", "provider"),
         "WEATHER_LABEL": ("weather", "label"),

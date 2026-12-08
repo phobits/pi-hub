@@ -11,6 +11,15 @@ Commit einzeln aufzuführen.
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-08
+
+### Geändert
+- Timer abgeschaltet (#40): Ohne Lautsprecher hatte er keine Verwendung. Er ist
+  nicht gelöscht, sondern per `APP_TIMERS_ENABLED` (Standard `false`) aus: kein
+  Timer-Abschnitt im Schnellmenü (Uhr, Nacht und Gerät rücken zusammen), die
+  Timer-Routen lehnen ab, `/api/state` liefert keine Timer — auch keinen alten
+  aus dem Cache. Mit `APP_TIMERS_ENABLED=true` ist alles wie vorher.
+
 ## [0.25.0] - 2026-12-08
 
 ### Geändert

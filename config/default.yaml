@@ -10,7 +10,8 @@
     "watch_face": "flip",
     "night_from": "22:30",
     "night_to": "06:00",
-    "allow_shutdown": false
+    "allow_shutdown": false,
+    "timers_enabled": false
   },
   "weather": {
     "enabled": true,

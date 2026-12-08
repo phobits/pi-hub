@@ -51,8 +51,9 @@ def _with_runtime_flags(state: dict, services: dict) -> dict:
     probe = services.get("time_sync_probe", time_is_synchronized)
     state["system"]["time_synced"] = bool(probe())
     timer_service = services.get("timer_service")
-    if timer_service is not None:
-        state["timers"] = timer_service.list()
+    # #40: switched off, the list is empty — also over a timer left in the
+    # cache, so no chip, screensaver line or alarm can appear.
+    state["timers"] = timer_service.list() if timer_service is not None else []
     # #22: one hourly series instead of both, and the warnings sorted with
     # their visibility end. Truncated to the hour so the ETag only changes
     # when the selection can.
@@ -150,6 +151,7 @@ def create_blueprint() -> Blueprint:
                 "watch_face": config.app.watch_face,
                 "night": night_window,
                 "allow_shutdown": bool(config.app.allow_shutdown),
+                "timers_enabled": services.get("timer_service") is not None,
                 "state_etag": state_etag,
                 "pi5_enabled": _pi5_enabled(services),
                 "records_enabled": _records_enabled(services),
@@ -201,10 +203,17 @@ def create_blueprint() -> Blueprint:
             return 200
         return 404 if result.get("not_found") else 400
 
+    # #40: the timer can be switched off (APP_TIMERS_ENABLED); then every
+    # timer route refuses instead of failing on a missing service.
+    def _timers_off():
+        return jsonify({"ok": False, "message": "Timer sind ausgeschaltet."}), 404
+
     @blueprint.post("/api/timers")
     @local_only
     def timers_create():
         services = current_app.extensions["smart_display"]
+        if services.get("timer_service") is None:
+            return _timers_off()
         payload = request.get_json(silent=True) or {}
         result = services["timer_service"].create(
             payload.get("duration_seconds"), payload.get("label", "")
@@ -215,6 +224,8 @@ def create_blueprint() -> Blueprint:
     @local_only
     def timers_cancel(timer_id: str):
         services = current_app.extensions["smart_display"]
+        if services.get("timer_service") is None:
+            return _timers_off()
         result = services["timer_service"].cancel(timer_id)
         return jsonify(result), _timer_status(result)
 
@@ -222,6 +233,8 @@ def create_blueprint() -> Blueprint:
     @local_only
     def timers_dismiss(timer_id: str):
         services = current_app.extensions["smart_display"]
+        if services.get("timer_service") is None:
+            return _timers_off()
         result = services["timer_service"].dismiss(timer_id)
         return jsonify(result), _timer_status(result)
 
@@ -229,6 +242,8 @@ def create_blueprint() -> Blueprint:
     @local_only
     def timers_extend(timer_id: str):
         services = current_app.extensions["smart_display"]
+        if services.get("timer_service") is None:
+            return _timers_off()
         payload = request.get_json(silent=True) or {}
         result = services["timer_service"].extend(timer_id, payload.get("seconds"))
         return jsonify(result), _timer_status(result)

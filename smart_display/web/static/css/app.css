@@ -1952,6 +1952,16 @@ body[data-night="true"] .picker__sheet {
   min-height: 0;
 }
 
+/* #40: timer switched off — its column goes; night gets 50 px of the freed
+   room so its note wraps less, clock and power keep their widths. */
+.sheet__columns[data-timers="off"] {
+  grid-template-columns: 250px 200px 230px;
+}
+
+.sheet__section--timer[hidden] {
+  display: none;
+}
+
 .sheet__section {
   min-width: 0;
   min-height: 0;

@@ -448,8 +448,10 @@
       <div class="sheet__panel" id="quick-sheet-panel">
         <div class="sheet__grip" aria-hidden="true"></div>
         <button type="button" class="sheet__close" id="quick-sheet-close" aria-label="Schließen"><span aria-hidden="true">×</span></button>
-        <div class="sheet__columns">
-          <section class="sheet__section" aria-labelledby="sheet-timer-title">
+        <!-- #40: the timer section only with APP_TIMERS_ENABLED; hidden, not
+             left out, because app.js reads its nodes unguarded. -->
+        <div class="sheet__columns" data-timers="{{ 'on' if ui_config.timers_enabled else 'off' }}">
+          <section class="sheet__section sheet__section--timer" aria-labelledby="sheet-timer-title"{{ '' if ui_config.timers_enabled else ' hidden' }}>
             <h2 class="sheet__title" id="sheet-timer-title">Timer</h2>
             <div class="sheet__chips" id="timer-presets">
               <button type="button" class="chip" data-minutes="1">1 Min</button>

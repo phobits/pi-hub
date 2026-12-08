@@ -97,5 +97,47 @@ class TimerRoutesTest(unittest.TestCase):
             self.assertIn('data-night="', html)
 
 
+class TimersOffTest(unittest.TestCase):
+    """#40: without a TimerService (APP_TIMERS_ENABLED=false) nothing timer-ish
+    reaches the panel, and the routes refuse instead of failing."""
+
+    def test_routes_refuse_and_state_is_empty(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            app, clock = _app(tmp, allowed=False)
+            services = app.extensions["smart_display"]
+            client = app.test_client()
+            # A timer left behind from before the switch, e.g. in the cache.
+            self.assertEqual(client.post("/api/timers", json={"duration_seconds": 300}).status_code, 200)
+            services.pop("timer_service")
+            self.assertEqual(client.get("/api/state").get_json()["timers"], [])
+            for path in ("/api/timers", "/api/timers/x/cancel", "/api/timers/x/dismiss", "/api/timers/x/extend"):
+                response = client.post(path, json={"duration_seconds": 300, "seconds": 60})
+                self.assertEqual(response.status_code, 404, path)
+                self.assertFalse(response.get_json()["ok"], path)
+
+    def test_index_hides_the_timer_section(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            app, _ = _app(tmp, allowed=False)
+            on = app.test_client().get("/").get_data(as_text=True)
+            app.extensions["smart_display"].pop("timer_service")
+            off = app.test_client().get("/").get_data(as_text=True)
+        self.assertIn('data-timers="on"', on)
+        self.assertIn('"timers_enabled": true', on)
+        self.assertNotIn('sheet__section--timer" aria-labelledby="sheet-timer-title" hidden', on)
+        self.assertIn('data-timers="off"', off)
+        self.assertIn('"timers_enabled": false', off)
+        self.assertIn('sheet__section--timer" aria-labelledby="sheet-timer-title" hidden', off)
+
+    def test_config_default_is_off_env_turns_it_on(self) -> None:
+        from smart_display.config import load_config
+
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = Path(tmp) / "no.env"
+            self.assertFalse(load_config(env={}, dotenv_path=missing).app.timers_enabled)
+            self.assertTrue(
+                load_config(env={"APP_TIMERS_ENABLED": "true"}, dotenv_path=missing).app.timers_enabled
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
