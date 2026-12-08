@@ -11,6 +11,17 @@ Commit einzeln aufzuführen.
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-08
+
+### Geändert
+- pi5-Screen (#39): Die Geräteliste und die Karte mit Stromversorgung, Backup,
+  Update und Containern scrollen, statt abzuschneiden. Alle Container stehen
+  da („+N weitere“ entfällt), Probleme weiter oben; links alle Geräte, die
+  `pistatus` liefert (mit pi5-config jetzt bis 25 statt 6). Solange unten noch
+  etwas kommt, läuft der untere Rand aus; jeder Besuch beginnt oben.
+- Ein Wisch nach oben, der in einer scrollbaren pi5-Liste beginnt, scrollt nur
+  und öffnet nicht das Schnellmenü; waagrecht blättert er weiter die Screens.
+
 ## [0.24.0] - 2026-12-01
 
 ### Hinzugefügt

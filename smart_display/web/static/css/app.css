@@ -3115,6 +3115,7 @@ body[data-night="true"] .picker__sheet {
    Two columns by subject: left Pi-hole (ring + devices), right the machine
    (four values + services/containers). Rows: top 36 · cards 196 · lists 306,
    12 px gaps, 18/20 px padding = 600 px; columns 520 · 444 + 12 = 976.
+   The two lists scroll (#39) instead of cutting rows.
    Neutral by default; amber (warn, behind, unknown) and red (bad, failed,
    stopped) only where the problem is — no badges, no dots. The ring is the
    only accent and never means a status.
@@ -3376,10 +3377,14 @@ body[data-night="true"] .picker__sheet {
 
 /* ---- Lists: devices (left), services + containers (right) ----------------- */
 .pi5-devices {
-  padding: 12px 26px 8px;
+  display: flex;
+  flex-direction: column;
+  padding-top: 12px;
 }
 
 .pi5-devices__head {
+  flex: 0 0 auto;
+  padding: 0 26px;
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -3399,6 +3404,40 @@ body[data-night="true"] .picker__sheet {
 }
 
 .pi5-services {
+  display: flex;
+  flex-direction: column;
+}
+
+/* #39: the scroller is the card's body, padded itself so rows scroll to the
+   card's edge. Vertical panning is the browser's (pan-y, like the warning
+   overlay); finishPageSwipe keeps a swipe that starts here from opening the
+   quick sheet. No scrollbar on the panel: while rows lie below the edge
+   (data-more, set by app.js) the bottom fades out instead. A mask, not an
+   overlay, because the card's background is translucent. */
+.pi5-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.pi5-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.pi5-scroll[data-more="true"] {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent);
+}
+
+.pi5-devices .pi5-scroll {
+  padding: 0 26px 8px;
+}
+
+.pi5-services .pi5-scroll {
   padding: 6px 26px;
 }
 

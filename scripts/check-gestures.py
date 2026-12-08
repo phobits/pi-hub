@@ -496,6 +496,43 @@ async def _pi5_polls_only_visible(run: Run):
         return f"before={before} pi5={on_pi5} after_leave={after_leave} state={rendered} screen={screen}"
 
 
+PI5_SCROLL = """() => {
+  const el = document.getElementById('pi5-services-scroll');
+  return { top: el.scrollTop, more: el.dataset.more || '' };
+}"""
+
+
+@case("pi5: lists scroll, a swipe up there does not open the quick sheet, sideways still pages")
+async def _pi5_lists_scroll(run: Run):
+    # #39: the demo has 3 + 6 rows in the services card, 7 fit.
+    await run.fresh()
+    await run.to_weather()
+    await run.gesture("#screen-stage", "both", horizontal(-200))
+    await run.page.wait_for_timeout(800)
+    start = await run.page.evaluate(PI5_SCROLL)
+    x, y = await run.page.evaluate(CENTER, "#pi5-services-scroll")
+    await run.gesture("#pi5-services-scroll", "both", [[x, y + 60], [x, y - 40], [x, y - 140]])
+    sheet_in_list = await run.page.evaluate(SHEET_OPEN)
+    await run.page.mouse.move(x, y)
+    await run.page.mouse.wheel(0, 600)
+    await run.page.wait_for_timeout(300)
+    scrolled = await run.page.evaluate(PI5_SCROLL)
+    await run.gesture("#pi5-services-scroll", "both", horizontal(-200, y=y, x0=x + 100))
+    paged = await run.page.evaluate(SCREEN)
+    await run.gesture("#screen-stage", "both", horizontal(200))
+    await run.page.wait_for_timeout(300)
+    back = await run.page.evaluate(PI5_SCROLL)
+    # Outside the lists the quick sheet still opens.
+    await run.gesture("#screen-stage", "both", [[500, 260], [500, 160], [500, 60]])
+    sheet_outside = await run.page.evaluate(SHEET_OPEN)
+    if not (start == {"top": 0, "more": "true"} and not sheet_in_list
+            and scrolled["top"] > 0 and scrolled["more"] == "false"
+            and paged == "records" and back["top"] == 0 and back["more"] == "true"
+            and sheet_outside):
+        return (f"start={start} sheet_in_list={sheet_in_list} scrolled={scrolled} "
+                f"paged={paged} back={back} sheet_outside={sheet_outside}")
+
+
 @case("screensaver: the warning line is not a wake target", positive=False)
 async def _ss_warning_line(run: Run):
     await run.fresh(warnings=True)

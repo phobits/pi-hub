@@ -367,16 +367,22 @@
                 <span class="pi5-devices__title">Geräte</span>
                 <span class="pi5-devices__count" id="pi5-devices-count"></span>
               </div>
-              <ul class="pi5-list" id="pi5-devices" aria-label="Geräte nach Anfragen"></ul>
+              <!-- #39: the lists scroll instead of cutting; .pi5-scroll gets
+                   data-more while rows lie below its edge. -->
+              <div class="pi5-scroll" id="pi5-devices-scroll">
+                <ul class="pi5-list" id="pi5-devices" aria-label="Geräte nach Anfragen"></ul>
+              </div>
             </div>
 
             <div class="pi5-card pi5-services">
-              <ul class="pi5-list" id="pi5-services">
-                <li class="pi5-row"><span class="pi5-row__name">Stromversorgung</span><span class="pi5-row__status" id="pi5-power"></span></li>
-                <li class="pi5-row"><span class="pi5-row__name">Backup</span><span class="pi5-row__status" id="pi5-backup"></span></li>
-                <li class="pi5-row"><span class="pi5-row__name">Update</span><span class="pi5-row__status" id="pi5-update"></span></li>
-              </ul>
-              <ul class="pi5-list" id="pi5-containers" aria-label="Container"></ul>
+              <div class="pi5-scroll" id="pi5-services-scroll">
+                <ul class="pi5-list" id="pi5-services">
+                  <li class="pi5-row"><span class="pi5-row__name">Stromversorgung</span><span class="pi5-row__status" id="pi5-power"></span></li>
+                  <li class="pi5-row"><span class="pi5-row__name">Backup</span><span class="pi5-row__status" id="pi5-backup"></span></li>
+                  <li class="pi5-row"><span class="pi5-row__name">Update</span><span class="pi5-row__status" id="pi5-update"></span></li>
+                </ul>
+                <ul class="pi5-list" id="pi5-containers" aria-label="Container"></ul>
+              </div>
             </div>
           </div>
         </section>

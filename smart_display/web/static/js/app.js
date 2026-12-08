@@ -38,10 +38,6 @@
   // Platten-Screen: der Server fragt den recordstore höchstens einmal pro Minute.
   const RECORDS_REFRESH_MS = 60_000;
   const RECORDS_RECENT = 4;
-  // #25: the services card has 7 rows — power, backup, update, then at most
-  // this many containers (a cut list ends in "+N weitere").
-  const PI5_MAX_ROWS = 4;
-  const PI5_MAX_DEVICES = 6;
   const SWIPE_MIN_X = 72;
   // Generous on purpose: a deliberate swipe on a wall-mounted panel is slower
   // than a phone flick, and 800 ms rejected careful gestures outright.
@@ -806,6 +802,8 @@
     pi5Backup: document.getElementById("pi5-backup"),
     pi5Update: document.getElementById("pi5-update"),
     pi5Containers: document.getElementById("pi5-containers"),
+    pi5ServicesScroll: document.getElementById("pi5-services-scroll"),
+    pi5DevicesScroll: document.getElementById("pi5-devices-scroll"),
     pi5Hole: document.getElementById("pi5-hole"),
     pi5HoleRing: document.getElementById("pi5-hole-ring"),
     pi5HoleShare: document.getElementById("pi5-hole-share"),
@@ -3394,9 +3392,9 @@
       list.append(pi5Row("Keine Container", ["", ""], "pi5-row--quiet"));
       return;
     }
-    // Problems first, so a cut list never hides the one that matters; then the
-    // backup rows that carry a day (more than "läuft"), then the rest in
-    // Docker's order. Six containers on the pi5 do not fit PI5_MAX_ROWS.
+    // Problems first, so the rows above the card's edge show the one that
+    // matters without scrolling (#39); then the backup rows that carry a day
+    // (more than "läuft"), then the rest in Docker's order.
     const rank = { bad: 0, warn: 1, "": 3 };
     const rows = containers
       .map((container, index) => {
@@ -3408,8 +3406,7 @@
         return { container, index, status, backupDay, order };
       })
       .sort((a, b) => a.order - b.order || a.index - b.index);
-    const shown = rows.length > PI5_MAX_ROWS ? rows.slice(0, PI5_MAX_ROWS - 1) : rows;
-    shown.forEach(({ container, status, backupDay }) => {
+    rows.forEach(({ container, status, backupDay }) => {
       let [text, tone] = status;
       if (backupDay) {
         // Healthy: just the day. A problem keeps its word and colour, plus the day.
@@ -3417,15 +3414,19 @@
       }
       list.append(pi5Row(container.name, [text, tone]));
     });
-    if (shown.length < rows.length) {
-      // The cut row takes the worst tone it hides, so trouble never goes grey.
-      const hidden = rows.slice(shown.length).map((row) => row.status[1]);
-      const tone = hidden.includes("bad") ? "bad" : hidden.includes("warn") ? "warn" : "";
-      const label = `+${rows.length - shown.length} weitere`;
-      list.append(tone
-        ? pi5Row(label, [tone === "bad" ? "gestört" : "prüfen", tone])
-        : pi5Row(label, ["", ""], "pi5-row--quiet"));
-    }
+  }
+
+  // #39: the two lists scroll. While rows lie below a scroller's edge its
+  // bottom fades out (data-more), so a list that ends exactly at the edge
+  // does not look complete. Measured after each render and on scroll.
+  function updatePi5ScrollHint(scroller) {
+    if (!scroller) return;
+    const more = scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 1;
+    scroller.dataset.more = more ? "true" : "false";
+  }
+
+  function pi5Scrollers() {
+    return [nodes.pi5ServicesScroll, nodes.pi5DevicesScroll].filter(Boolean);
   }
 
   // ---- #25: Pi-hole ----
@@ -3479,7 +3480,7 @@
     setPi5Status(nodes.pi5HoleNote, note);
 
     nodes.pi5DevicesCount.textContent = Number.isFinite(hole.clients) ? `${hole.clients} aktiv` : "";
-    const devices = (hole.top || []).slice(0, PI5_MAX_DEVICES);
+    const devices = hole.top || [];
     if (!devices.length) {
       list.append(pi5Row("keine Anfragen", ["", ""], "pi5-row--quiet"));
       return;
@@ -3578,6 +3579,7 @@
     setPi5Status(nodes.pi5Update, pi5RunStatus(data.update, data.now));
     renderPi5Containers(data);
     renderPi5Hole(data.pihole, data.host);
+    pi5Scrollers().forEach(updatePi5ScrollHint);
   }
 
   async function loadPi5Status() {
@@ -3627,6 +3629,10 @@
     if (pi5Result && performance.now() - pi5ResultAt > PI5_REFRESH_MS) {
       pi5Result = null;
     }
+    // Every visit starts at the top of both lists (#39).
+    pi5Scrollers().forEach((scroller) => {
+      scroller.scrollTop = 0;
+    });
     renderPi5(true);
     loadPi5Status();
     pi5RefreshTimer = window.setInterval(loadPi5Status, PI5_REFRESH_MS);
@@ -4487,7 +4493,14 @@
     };
   }
 
+  // #39: set when a stage gesture starts in a pi5 list that can scroll. Its
+  // upward drag is the browser's scroll, so it must not also open the quick
+  // sheet; a horizontal swipe there still pages.
+  let pageSwipeInScroller = false;
+
   function beginPageSwipe({ target }) {
+    const scroller = target && target.closest ? target.closest(".pi5-scroll") : null;
+    pageSwipeInScroller = Boolean(scroller && scroller.scrollHeight > scroller.clientHeight + 1);
     if (target && target.closest && target.closest(".records__browse-grid, .records__browse-letters")) return false;
     return !(screensaverActive || swipeTargetIsInteractive(target));
   }
@@ -4496,6 +4509,7 @@
     // Ticket #2/#3: a clear upward swipe opens the quick sheet. Same length
     // and axis-ratio thresholds as the horizontal page swipe, mirrored.
     if (-dy >= SWIPE_MIN_X && Math.abs(dy) > Math.abs(dx) * SWIPE_AXIS_RATIO) {
+      if (pageSwipeInScroller) return;
       suppressClickUntil = performance.now() + 150;
       openQuickSheet();
       return;
@@ -5684,6 +5698,9 @@
       createGestureTracker(nodes.screenStage, {
         onBegin: beginPageSwipe,
         onFinish: finishPageSwipe,
+      });
+      pi5Scrollers().forEach((scroller) => {
+        scroller.addEventListener("scroll", () => updatePi5ScrollHint(scroller), { passive: true });
       });
       nodes.screenStage.addEventListener(
         "click",

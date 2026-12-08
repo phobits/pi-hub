@@ -11,6 +11,7 @@ from smart_display.config import Pi5StatusConfig, load_config
 from smart_display.http_client import HttpError
 from smart_display.providers.pi5_status import (
     CACHE_TTL_SECONDS,
+    MAX_PIHOLE_CLIENTS,
     STALE_MAX_AGE_SECONDS,
     Pi5StatusProvider,
     normalize_status,
@@ -119,9 +120,15 @@ class NormalizeStatusTest(unittest.TestCase):
         ])
 
     def test_pihole_top_is_capped(self) -> None:
+        top = [{"name": f"d{i}", "ip": f"10.0.0.{i}", "count": 100 - i} for i in range(40)]
+        data = normalize_status({**PISTATUS, "pihole": {**PISTATUS["pihole"], "top": top}})
+        self.assertEqual(len(data["pihole"]["top"]), MAX_PIHOLE_CLIENTS)
+
+    def test_pihole_top_keeps_what_pistatus_sends(self) -> None:
+        # #39: pistatus asks Pi-hole for 25; the screen scrolls through all.
         top = [{"name": f"d{i}", "ip": f"10.0.0.{i}", "count": 100 - i} for i in range(25)]
         data = normalize_status({**PISTATUS, "pihole": {**PISTATUS["pihole"], "top": top}})
-        self.assertEqual(len(data["pihole"]["top"]), 10)
+        self.assertEqual(len(data["pihole"]["top"]), 25)
 
     def test_booleans_are_not_numbers(self) -> None:
         self.assertIsNone(normalize_status({**PISTATUS, "temp_c": True})["temp_c"])

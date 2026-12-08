@@ -29,14 +29,14 @@ CACHE_TTL_SECONDS = 10.0
 # After a failed fetch the last good data is shown with its age for this long;
 # after that the screen says "nicht erreichbar" instead of hour-old numbers.
 STALE_MAX_AGE_SECONDS = 600.0
-# The answer is 1–2 KB (a few containers, 8 Pi-hole clients) and at most ~6 KB
+# The answer is 2–3 KB (a few containers, 25 Pi-hole clients) and at most ~8 KB
 # with every cap below full; anything near this cap is not pistatus.
 MAX_BYTES = 16_000
 # A Docker host rarely has more; the screen shows fewer anyway.
 MAX_CONTAINERS = 30
-# pistatus sends the top 8 Pi-hole clients and the screen shows 6; the cap
-# only bounds what a future pistatus could send.
-MAX_PIHOLE_CLIENTS = 10
+# pistatus sends the top 25 Pi-hole clients and the screen scrolls through all
+# of them (#39); the cap only bounds what a future pistatus could send.
+MAX_PIHOLE_CLIENTS = 30
 
 LEVELS = frozenset({"ok", "warn", "bad"})
 RUN_STATES = frozenset({"ok", "stale", "failed", "unknown", "running", "never"})
