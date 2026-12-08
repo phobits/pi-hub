@@ -42,14 +42,17 @@ class ComputeDayLabelTest(unittest.TestCase):
             compute_day_label("2026-04-10", "2026-04-08"), "Übermorgen · Freitag"
         )
 
-    def test_further_future_uses_weekday(self) -> None:
-        # 2026-04-13 is a Monday
-        self.assertEqual(compute_day_label("2026-04-13", "2026-04-08"), "Montag")
+    def test_further_future_uses_weekday_and_date(self) -> None:
+        # 2026-04-13 is a Monday. #42: seven days of agenda — the date makes
+        # the weekday unambiguous.
+        self.assertEqual(compute_day_label("2026-04-13", "2026-04-08"), "Montag · 13. Apr.")
+        self.assertEqual(compute_day_label("2026-12-11", "2026-12-08"), "Freitag · 11. Dez.")
+        self.assertEqual(compute_day_label("2027-01-04", "2026-12-30"), "Montag · 4. Jän.")
 
     def test_past_date_uses_weekday_for_stale_offline_state(self) -> None:
         # 2026-04-07 is a Tuesday — stale data kept after a power-cycle should
         # not suddenly become "Heute" because the client clock moved on.
-        self.assertEqual(compute_day_label("2026-04-07", "2026-04-08"), "Dienstag")
+        self.assertEqual(compute_day_label("2026-04-07", "2026-04-08"), "Dienstag · 7. Apr.")
 
     def test_invalid_iso_returns_empty_string(self) -> None:
         self.assertEqual(compute_day_label("nonsense", "2026-04-08"), "")
@@ -80,7 +83,7 @@ class ApplyDayLabelsAcrossMidnightTest(unittest.TestCase):
         after = [label for _section_ignored, label in apply_day_labels(sections, "2026-04-09")]
         self.assertEqual(
             after,
-            ["Mittwoch", "Heute · Donnerstag", "Morgen · Freitag"],
+            ["Mittwoch · 8. Apr.", "Heute · Donnerstag", "Morgen · Freitag"],
         )
 
     def test_offline_stale_events_keep_weekday_label(self) -> None:
@@ -91,7 +94,7 @@ class ApplyDayLabelsAcrossMidnightTest(unittest.TestCase):
             _section("2026-04-08", "Staler Eintrag"),
         ]
         labels = [label for _section_ignored, label in apply_day_labels(sections, "2026-04-10")]
-        self.assertEqual(labels, ["Mittwoch"])
+        self.assertEqual(labels, ["Mittwoch · 8. Apr."])
 
 
 if __name__ == "__main__":

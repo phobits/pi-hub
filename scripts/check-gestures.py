@@ -557,6 +557,43 @@ async def _pi5_lists_scroll(run: Run):
                 f"paged={paged} back={back} sheet_outside={sheet_outside}")
 
 
+AGENDA_SCROLL = """() => {
+  const el = document.getElementById('calendar-list');
+  return { top: el.scrollTop, more: el.dataset.more || '' };
+}"""
+
+
+@case("agenda: scrolls, a vertical drag there neither pages nor opens anything, "
+      "back to the top after 30 s and on leaving home")
+async def _agenda_scroll(run: Run):
+    # #42: the demo has seven days of events, more than the list holds.
+    await run.fresh()
+    start = await run.page.evaluate(AGENDA_SCROLL)
+    x, y = await run.page.evaluate(CENTER, "#calendar-list")
+    await run.gesture("#calendar-list", "both", [[x, y + 100], [x, y], [x, y - 100]])
+    dragged = (await run.page.evaluate(SCREEN), await run.page.evaluate(SHEET_OPEN))
+    await run.page.mouse.move(x, y)
+    await run.page.mouse.wheel(0, 2000)
+    await run.page.wait_for_timeout(300)
+    scrolled = await run.page.evaluate(AGENDA_SCROLL)
+    # AGENDA_RESET_MS in app.js is 30 s.
+    await run.page.wait_for_timeout(31_000)
+    idle = await run.page.evaluate(AGENDA_SCROLL)
+    await run.page.mouse.wheel(0, 400)
+    await run.page.wait_for_timeout(300)
+    again = (await run.page.evaluate(AGENDA_SCROLL))["top"]
+    await run.gesture("#calendar-list", "both", horizontal(-200, y=y, x0=x + 100))
+    paged = await run.page.evaluate(SCREEN)
+    await run.gesture("#screen-stage", "both", horizontal(200))
+    back = await run.page.evaluate(AGENDA_SCROLL)
+    if not (start == {"top": 0, "more": "true"} and dragged == ("home", False)
+            and scrolled["top"] > 0 and scrolled["more"] == "false"
+            and idle == {"top": 0, "more": "true"} and again > 0
+            and paged == "spotify" and back["top"] == 0):
+        return (f"start={start} dragged={dragged} scrolled={scrolled} idle={idle} "
+                f"again={again} paged={paged} back={back}")
+
+
 HOME_BAR_SHOWN = "() => !document.getElementById('home-bar').hidden"
 
 

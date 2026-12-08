@@ -11,6 +11,21 @@ Commit einzeln aufzuführen.
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-08
+
+### Geändert
+- Agenda: sieben Tage, scrollt statt zu kürzen (#42). Der Kalender holt heute und
+  die sechs Tage danach (Wochenend-Termine sind ab Montag sichtbar); ab dem vierten
+  Tag trägt die Überschrift das Datum („Freitag · 11. Dez.“). Nichts wird mehr nach
+  einem geschätzten Zeilenbudget gekürzt — das verschenkte Platz und ließ mit
+  Abfahrten ganze Tage weg. Die Liste scrollt wie die pi5-Listen, ohne
+  Scrollbalken, der untere Rand läuft aus, solange noch etwas kommt. Sie springt
+  30 s nach der letzten Bewegung, beim Verlassen von Home und beim Screensaver
+  zurück nach oben.
+
+### Entfernt
+- Das Zeilenbudget `compute_row_budget` / `computeRowBudget` samt Tests.
+
 ## [0.28.0] - 2026-12-08
 
 ### Geändert

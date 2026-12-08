@@ -47,6 +47,20 @@ class CalendarFormattingTest(unittest.TestCase):
         self.assertEqual(start.hour, 0)
         self.assertEqual((end - start).days, 3)
 
+    def test_agenda_covers_today_and_six_more_days(self) -> None:
+        # #42: an event six days ahead is in, one seven days ahead is not.
+        zone = ZoneInfo("Europe/Vienna")
+        self.assertEqual(caldav_provider.CALENDAR_DAYS, 7)
+        items = [
+            build_calendar_item("Sonntag", datetime(2026, 4, 14, 10, 0, tzinfo=zone),
+                                datetime(2026, 4, 14, 11, 0, tzinfo=zone), "Europe/Vienna"),
+            build_calendar_item("Zu weit", datetime(2026, 4, 15, 10, 0, tzinfo=zone),
+                                datetime(2026, 4, 15, 11, 0, tzinfo=zone), "Europe/Vienna"),
+        ]
+        sections = build_calendar_sections(items, timezone_name="Europe/Vienna", base_date=date(2026, 4, 8))
+        self.assertEqual([s.section_date for s in sections], ["2026-04-14"])
+        self.assertEqual([i.title for i in sections[0].items], ["Sonntag"])
+
     def test_build_calendar_sections_groups_next_three_days(self) -> None:
         items = [
             build_calendar_item(

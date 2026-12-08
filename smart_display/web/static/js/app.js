@@ -48,6 +48,8 @@
   // (confirmed on the panel, v0.27.0); a swipe up that starts this close to
   // the bottom edge goes home.
   const SHEET_EDGE_PX = 60;
+  // #42: how long a scrolled agenda stays scrolled without a touch.
+  const AGENDA_RESET_MS = 30_000;
   const HOME_EDGE_PX = 60;
   const lastRenderedSectionKeys = {
     weather: "",
@@ -1600,8 +1602,10 @@
     if (diffDays === 2) {
       return `Übermorgen · ${weekday}`;
     }
-    // Future days > 2 and stale/offline past dates: plain weekday name.
-    return weekday;
+    // #42: from the fourth day on (and for stale past dates) the weekday
+    // alone is ambiguous within seven days of agenda — add the date, in the
+    // same formatter as the age stamps ("11. Dez.").
+    return `${weekday} · ${AGE_DATE_FMT.format(display)}`;
   }
 
   // Plan B8: after the A3 backend rewrite the server always emits
@@ -1636,52 +1640,6 @@
       }));
   }
 
-  // Plan B7: port of smart_display/calendar_layout.compute_row_budget.
-  // Keep in sync — Python is the source of truth, JS is a 1:1 mirror.
-  function computeRowBudget(sectionItemCounts, maxRows, sectionHasLabel, sectionExtraRows) {
-    const n = sectionItemCounts.length;
-    if (n === 0 || maxRows <= 0) {
-      return new Array(n).fill(0);
-    }
-    const extras = Array.isArray(sectionExtraRows)
-      ? sectionExtraRows.map((x) => Math.max(0, x | 0))
-      : new Array(n).fill(0);
-    const allocated = sectionItemCounts.map((c) => Math.max(0, c | 0));
-    const totalRows = () => {
-      let total = 0;
-      for (let i = 0; i < n; i += 1) {
-        if (allocated[i] > 0) {
-          total += allocated[i] + extras[i];
-          if (sectionHasLabel[i]) {
-            total += 1;
-          }
-        }
-      }
-      return total;
-    };
-    let guard = allocated.reduce((a, b) => a + b, 0) + 1;
-    while (totalRows() > maxRows && guard > 0) {
-      guard -= 1;
-      let largestIdx = -1;
-      let largestValue = 0;
-      // `>=` breaks ties toward the latest section — sections are
-      // chronological, so trimming the first would drop today and keep the day
-      // after tomorrow. Mirrors calendar_layout.compute_row_budget.
-      for (let i = 0; i < n; i += 1) {
-        if (allocated[i] > 0 && allocated[i] >= largestValue) {
-          largestValue = allocated[i];
-          largestIdx = i;
-        }
-      }
-      if (largestIdx < 0) {
-        break;
-      }
-      allocated[largestIdx] -= 1;
-    }
-    return allocated;
-  }
-
-  let calendarZeroHeightWarned = false;
   // What the minute tick compares against: which item is "next" and which
   // are past (a change means re-render), and the relative label (a change
   // means one text write).
@@ -1712,17 +1670,13 @@
     const sections = normalizeCalendarSections(calendar);
     const todayIso = todayIsoInZone();
     const nowMs = Date.now();
-    // Measure before clearing. The grid row is a plain length today, but if it
-    // ever becomes content-dependent again an emptied list collapses to 0 and the
-    // zero-height fallback below silently renders every event into an
-    // overflowing box — which is exactly what `fit-content(48%)` used to do.
-    const availableHeight = nodes.calendarList.clientHeight;
     nodes.calendarList.innerHTML = "";
     calendarPhaseKey = "";
     calendarRelativeLabel = "";
 
     if (sections.length === 0) {
       nodes.calendarList.appendChild(createCalendarPlaceholder(snapshot, nowMs));
+      updateScrollHint(nodes.calendarList);
       return;
     }
 
@@ -1731,75 +1685,20 @@
     calendarPhaseKey = calendarPhase(classified);
     calendarRelativeLabel = relativeLabelFor(nextEntry, nowMs);
 
-    // Per section: keep at most the most recent past item (dimmed, as context),
-    // drop older ones — they would only eat rows from what is still ahead.
-    const visible = classified.entries.map((entries) => {
-      const upcoming = entries.filter((entry) => !entry.past);
-      const past = entries.filter((entry) => entry.past);
-      return past.length ? [past[past.length - 1], ...upcoming] : upcoming;
-    });
-
-    // Pre-compute per-section metadata in render order.
-    const labels = sections.map((section) =>
-      computeDayLabel(section.section_date, todayIso),
-    );
-    const sectionHasLabel = labels.map((label) => label.length > 0);
-    const sectionItemCounts = visible.map((entries) => entries.length);
-    const sectionExtraRows = visible.map((entries) =>
-      entries.some((entry) => entry.key === classified.nextKey) ? 1 : 0,
-    );
-
-    let allocated;
-    if (availableHeight <= 0) {
-      // If the list hasn't been laid out yet we can't measure, so render
-      // everything instead of silently trimming. Warn once.
-      if (!calendarZeroHeightWarned) {
-        calendarZeroHeightWarned = true;
-        window.console.warn(
-          "calendar list has clientHeight=0; rendering without row budget",
-        );
-      }
-      allocated = sectionItemCounts.slice();
-    } else {
-      // Measure one representative row + one label against the live DOM so
-      // we pick up the actual CSS dimensions. The highlighted row is counted
-      // as one row plus one extra via the budget — it is just under two plain
-      // rows tall by design.
-      const measureRow = createCalendarRow({ item: { title: "Messung", time_label: "" }, past: false });
-      const measureLabel = createCalendarSectionLabel("Messung");
-      nodes.calendarList.appendChild(measureRow);
-      nodes.calendarList.appendChild(measureLabel);
-      const rowHeight = measureRow.offsetHeight || 1;
-      const labelHeight = measureLabel.offsetHeight || rowHeight;
-      const listGap =
-        parseFloat(window.getComputedStyle(nodes.calendarList).rowGap) || 0;
-      nodes.calendarList.removeChild(measureRow);
-      nodes.calendarList.removeChild(measureLabel);
-
-      const rowUnit = Math.max(rowHeight, labelHeight) + listGap;
-      const maxRows = Math.max(
-        1,
-        Math.floor((availableHeight + listGap) / rowUnit),
-      );
-      allocated = computeRowBudget(sectionItemCounts, maxRows, sectionHasLabel, sectionExtraRows);
-    }
-
+    // #42: everything is rendered and the list scrolls; nothing is trimmed to
+    // a row budget any more. Per section only the most recent past item stays
+    // (dimmed, as context) — older ones would only push what is still ahead
+    // below the edge.
     const fragment = document.createDocumentFragment();
     let visibleRows = 0;
-    for (let i = 0; i < sections.length; i += 1) {
-      const count = allocated[i];
-      if (count <= 0) {
-        continue;
-      }
-      if (sectionHasLabel[i]) {
-        fragment.appendChild(createCalendarSectionLabel(labels[i]));
-      }
-      // Trimming drops the dimmed past item before anything still ahead.
-      let shown = visible[i];
-      if (count < shown.length && shown[0].past) {
-        shown = shown.slice(1);
-      }
-      shown = shown.slice(0, count);
+    sections.forEach((section, i) => {
+      const entries = classified.entries[i];
+      const upcoming = entries.filter((entry) => !entry.past);
+      const past = entries.filter((entry) => entry.past);
+      const shown = past.length ? [past[past.length - 1], ...upcoming] : upcoming;
+      if (shown.length === 0) return;
+      const label = computeDayLabel(section.section_date, todayIso);
+      if (label) fragment.appendChild(createCalendarSectionLabel(label));
       for (const entry of shown) {
         if (entry.key === classified.nextKey) {
           fragment.appendChild(createCalendarNextRow(entry, calendarRelativeLabel));
@@ -1808,13 +1707,34 @@
         }
         visibleRows += 1;
       }
-    }
+    });
     nodes.calendarList.appendChild(fragment);
 
     if (visibleRows === 0) {
       nodes.calendarList.innerHTML = "";
       nodes.calendarList.appendChild(createCalendarEmpty("Keine Termine", ""));
     }
+    updateScrollHint(nodes.calendarList);
+  }
+
+  // #42: the agenda goes back to the top 30 s after the last scroll, when
+  // home is left and when the screensaver starts — a wall display is read in
+  // passing, and the top is today with the next event.
+  let agendaResetTimer = 0;
+
+  function resetAgendaScroll() {
+    window.clearTimeout(agendaResetTimer);
+    agendaResetTimer = 0;
+    if (nodes.calendarList.scrollTop !== 0) nodes.calendarList.scrollTop = 0;
+    updateScrollHint(nodes.calendarList);
+  }
+
+  function onAgendaScroll() {
+    updateScrollHint(nodes.calendarList);
+    window.clearTimeout(agendaResetTimer);
+    agendaResetTimer = nodes.calendarList.scrollTop > 0
+      ? window.setTimeout(resetAgendaScroll, AGENDA_RESET_MS)
+      : 0;
   }
 
   // Minute tick: a cheap text write while nothing structural changed, a full
@@ -2861,11 +2781,9 @@
       renderSpotify(state.spotify || {});
       lastRenderedSectionKeys.spotify = keys.spotify;
       // renderSpotify sets `data-music`, which resizes the calendar's
-      // grid row. renderCalendar budgets its visible rows from the live
-      // clientHeight, so it has to re-measure or it silently clips (or
-      // under-fills) against the previous height.
+      // grid row: the agenda's fade has to be re-measured (#42).
       if (spotifyColumnLayoutKey() !== spotifyLayoutBefore) {
-        lastRenderedSectionKeys.calendar = "";
+        updateScrollHint(nodes.calendarList);
       }
     }
     if (options.force || !keys.calendar || keys.calendar !== lastRenderedSectionKeys.calendar) {
@@ -3422,10 +3340,11 @@
     });
   }
 
-  // #39: the two lists scroll. While rows lie below a scroller's edge its
-  // bottom fades out (data-more), so a list that ends exactly at the edge
-  // does not look complete. Measured after each render and on scroll.
-  function updatePi5ScrollHint(scroller) {
+  // #39/#42: the pi5 lists and the agenda scroll. While rows lie below a
+  // scroller's edge its bottom fades out (data-more), so a list that ends
+  // exactly at the edge does not look complete. Measured after each render,
+  // on scroll and when the scroller's height changes.
+  function updateScrollHint(scroller) {
     if (!scroller) return;
     const more = scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 1;
     scroller.dataset.more = more ? "true" : "false";
@@ -3585,7 +3504,7 @@
     setPi5Status(nodes.pi5Update, pi5RunStatus(data.update, data.now));
     renderPi5Containers(data);
     renderPi5Hole(data.pihole, data.host);
-    pi5Scrollers().forEach(updatePi5ScrollHint);
+    pi5Scrollers().forEach(updateScrollHint);
   }
 
   async function loadPi5Status() {
@@ -4129,10 +4048,8 @@
       }
     });
     if (changed) {
-      // The agenda's row grew or shrank: it budgets its rows from the live
-      // clientHeight, so it re-measures now instead of clipping.
-      renderCalendar(state.calendar || {});
-      lastRenderedSectionKeys.calendar = sectionRenderKey(state.calendar);
+      // The agenda's row grew or shrank: re-measure its fade (#42).
+      updateScrollHint(nodes.calendarList);
     }
     if (!on) {
       // Tomorrow's window must not open with today's timetable.
@@ -4338,6 +4255,9 @@
     if (target !== "weather") {
       closeWarnSheet();
     }
+    if (target !== "home") {
+      resetAgendaScroll();
+    }
     if (target !== "pi5") {
       stopPi5Refresh();
     }
@@ -4502,13 +4422,14 @@
     };
   }
 
-  // #39: set when a stage gesture starts in a pi5 list that can scroll. Its
+  // #39/#42: set when a stage gesture starts in a list that can scroll (pi5,
+  // agenda). Its
   // upward drag is the browser's scroll, so it must not also open the quick
   // sheet; a horizontal swipe there still pages.
   let pageSwipeInScroller = false;
 
   function beginPageSwipe({ target }) {
-    const scroller = target && target.closest ? target.closest(".pi5-scroll") : null;
+    const scroller = target && target.closest ? target.closest(".pi5-scroll, .agenda") : null;
     pageSwipeInScroller = Boolean(scroller && scroller.scrollHeight > scroller.clientHeight + 1);
     if (target && target.closest && target.closest(".records__browse-grid, .records__browse-letters")) return false;
     return !(screensaverActive || swipeTargetIsInteractive(target));
@@ -5159,6 +5080,7 @@
     }
     screensaverActive = true;
     lastScreensaverPollAt = performance.now();
+    resetAgendaScroll();
     syncTransit();
     closeWarnSheet();
     setActiveScreen("home", { animate: false });
@@ -5722,8 +5644,9 @@
         onFinish: finishPageSwipe,
       });
       pi5Scrollers().forEach((scroller) => {
-        scroller.addEventListener("scroll", () => updatePi5ScrollHint(scroller), { passive: true });
+        scroller.addEventListener("scroll", () => updateScrollHint(scroller), { passive: true });
       });
+      nodes.calendarList.addEventListener("scroll", onAgendaScroll, { passive: true });
       nodes.screenStage.addEventListener(
         "click",
         (event) => {

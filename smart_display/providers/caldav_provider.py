@@ -22,6 +22,11 @@ def normalize_calendar_name(value: str) -> str:
     return unicodedata.normalize("NFKC", str(value)).strip().casefold()
 
 
+# #42: the agenda shows today and the six days after; it scrolls instead of
+# trimming, so the weekend is in view from Monday on.
+CALENDAR_DAYS = 7
+
+
 def today_window(
     timezone_name: str, *, now: datetime | None = None
 ) -> tuple[datetime, datetime]:
@@ -84,7 +89,7 @@ def build_calendar_sections(
     *,
     timezone_name: str,
     base_date: date,
-    days: int = 3,
+    days: int = CALENDAR_DAYS,
 ) -> list[CalendarDaySection]:
     """Group events into per-day sections, emitting only the ISO section_date.
 
@@ -174,7 +179,7 @@ class CalDAVProvider(BaseProvider):
             )
             return
 
-        start, end = calendar_window(self.config.app.timezone, days=3)
+        start, end = calendar_window(self.config.app.timezone, days=CALENDAR_DAYS)
         items: list[CalendarEventItem] = []
 
         try:
@@ -208,7 +213,7 @@ class CalDAVProvider(BaseProvider):
             items,
             timezone_name=self.config.app.timezone,
             base_date=start.date(),
-            days=3,
+            days=CALENDAR_DAYS,
         )
         # An empty answer is a successful fetch (#19): it replaces old events
         # and is the only state that may read "Keine Termine".

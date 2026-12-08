@@ -11,6 +11,7 @@ The UI is in German (a personal device), e.g. `Heute` = today, `Stand 15:10` = a
 
 ## Using it
 
+- **Agenda** — today and the next six days from CalDAV; the list scrolls (no scrollbar, the bottom fades while more is below) and jumps back to today 30 s after the last touch.
 - **Watch faces** — tap the hero clock to cycle through the six faces; the choice persists in `localStorage`.
 - **Spotify** — swipe left on the home screen (or tap the music bar) for the full controller: now playing, scrubbing, transport, volume, queue and a device/playlist picker. Swipe right to return. The two sliders keep the horizontal axis.
 - **Weather** — swipe left once more from the Spotify screen (order home → Spotify → weather, no wrap-around): current conditions and wind, a 24-hour / today / tomorrow chart of temperature and hourly precipitation, a three-hour rain nowcast in 15-minute bars, and seven days. Tap a day for its values; hourly data exists only for today and tomorrow. Official warnings for the configured location appear as a hint at the top; tap it for the full text.

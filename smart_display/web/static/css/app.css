@@ -909,7 +909,23 @@ body[data-watch-face="analog"] .weather__day-min {
   margin: 0;
   padding: 0;
   min-height: 0;
-  overflow: hidden;
+  /* #42: seven days, nothing trimmed — the list scrolls like the pi5 lists
+     (#39): no scrollbar, the bottom fades while more lies below. */
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.agenda::-webkit-scrollbar {
+  display: none;
+}
+
+.agenda[data-more="true"] {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent);
 }
 
 .agenda > li {

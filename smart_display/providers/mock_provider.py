@@ -17,7 +17,7 @@ from smart_display.models import (
     WeatherForecastItem,
     WeatherState,
 )
-from smart_display.providers.caldav_provider import build_calendar_sections
+from smart_display.providers.caldav_provider import CALENDAR_DAYS, build_calendar_sections
 from smart_display.providers.base import BaseProvider
 from smart_display.state_store import StateStore
 from smart_display.sun import is_daylight, sun_times
@@ -87,6 +87,21 @@ class MockProvider(BaseProvider):
                     time_label="Ganztägig",
                     all_day=True,
                 ),
+                # #42: enough for the agenda to scroll — up to six days ahead.
+                *[
+                    CalendarEventItem(
+                        title=title,
+                        starts_at=(now + timedelta(days=offset)).replace(hour=hour, minute=0).isoformat(),
+                        ends_at=(now + timedelta(days=offset)).replace(hour=end_hour, minute=30).isoformat(),
+                        time_label=f"{hour:02d}:00–{end_hour:02d}:30",
+                    )
+                    for offset, title, hour, end_hour in (
+                        (1, "Zahnarzt", 14, 15),
+                        (3, "Padel", 18, 19),
+                        (4, "Brunch", 10, 12),
+                        (6, "Familienbesuch", 15, 18),
+                    )
+                ],
             ]
             self.state_store.update_section(
                 "calendar",
@@ -97,7 +112,7 @@ class MockProvider(BaseProvider):
                         items,
                         timezone_name=self.config.app.timezone,
                         base_date=now.date(),
-                        days=3,
+                        days=CALENDAR_DAYS,
                     ),
                 ),
             )
