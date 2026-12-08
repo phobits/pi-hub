@@ -59,13 +59,13 @@ Die Gewichtung war früher umgekehrt (Termine breit). Ein Termin besteht aus Uhr
 - **Unbekannt bleibt unbekannt.** Fehlende Werte sind „–“, nie 0 mm, 0 %, 0 °C oder windstill; ein fehlendes Symbol ist ein neutrales Fragezeichen, keine Sonne. Regenwahrscheinlichkeit gibt es nur, wo die Quelle sie liefert (Open-Meteo), C-LAEF bekommt keine erfundene.
 - **Keine Quellenzeile.** Im Normalfall steht keine Quelle auf dem Screen; die Lizenzangabe „Wetterdaten: GeoSphere Austria, Open-Meteo.com · CC BY 4.0“ steht unten im Schnellmenü, die Warnquelle im Warn-Overlay. Ein Problem zeigt sich in Bernstein an der Stelle, die es betrifft: neben den Umschaltern „Stundenwerte · Stand …“, „GeoSphere gestört · Stunden von Open-Meteo“ (ist auch Open-Meteo veraltet: „Stunden von Open-Meteo · Stand …“) und im Regenmodus „Regenvorschau · Stand …“; für Aktuell und Woche steht „Stand …“ oben anstelle von „Modellwert für …“. Kein Overlay, keine Sperre.
 - Gerendert wird nur, solange der Screen sichtbar ist, und nur bei geänderten Daten, neuer Auswahl oder voller Stunde (im Regenmodus Viertelstunde). Keine Animation. Alle Bedienelemente ≥ 44 px hoch.
-- Ein horizontaler Wisch, der auf einem Knopf beginnt, blättert die Seite und wählt nichts; ein Wisch nach oben öffnet auch hier das Schnellmenü.
+- Ein horizontaler Wisch, der auf einem Knopf beginnt, blättert die Seite und wählt nichts; ein Wisch vom oberen Rand nach unten öffnet auch hier das Schnellmenü.
 
 **Amtliche Warnungen (GeoSphere).** Die Gemeinde bestimmt der Server per Punktabfrage aus den konfigurierten Koordinaten (`getWarningsForCoords`), nie über einen Namen. Warnungen werden auch abgefragt, wenn der Wetter-Screen nicht sichtbar ist. Sortiert nach amtlicher Stufe, dann Beginn. Sichtbar bis zum Ende (exklusiv) — ohne neuen Abruf, das Frontend vergleicht nur Zeitstempel. **Sichere Regel für kaputte Zeiten:** fehlt das Ende oder liegt es nicht nach dem Beginn, gilt die Warnung höchstens 3 Stunden nach dem letzten erfolgreichen Abruf, der sie noch geliefert hat (`UNBOUNDED_WARNING_HOLD` in `weather_detail.py`); fehlt der Beginn, gilt sie als aktiv. „Keine Warnungen“ steht nur nach einem erfolgreichen Abruf; ein erfolgreicher leerer Abruf ist die Entwarnung. Scheitert der Abruf, bleiben bestätigte, nicht abgelaufene Warnungen mit „Stand …“ stehen; ohne bekannte Warnungen gibt es keinen Alarm, sondern „Warnungen derzeit nicht verfügbar“. Ein Warnungsfehler macht das Wetter nicht „veraltet“. Die Details liegen in einem begrenzten Overlay, das in sich scrollt; Schließen (×, Tipp daneben) blättert nie die Seite.
 
 **Warnzeile im Screensaver.** Aktive und innerhalb von 24 Stunden beginnende Warnungen: die wichtigste als eine Zeile („Orange Windwarnung · bis 16:00“), weitere als „+N“, bei Abruffehler „· Stand …“. Kein Ticker, keine Animation, kein Tippziel (`pointer-events: none`, liegt bewusst außerhalb von `.screensaver__info`, damit die Weck-Fläche der Uhr nicht wächst), kein automatisches Wecken. Foto-Modus oben links, Nacht und Flip-Fallback oben mittig — Uhr und Timer bleiben frei. Damit Warnungen ankommen, pollt der Screensaver `/api/state` alle 5 Minuten statt gar nicht; diese Polls zählen nie für „Anzeige wird aktualisiert“ (#18).
 
-**Screen 4 — pi5 (#24, Aufteilung #25).** Nur wenn das Backend `PI5_STATUS_URL` hat (oder im Demo-Modus); sonst endet die Reihe beim Wetter und nichts blättert hierher. Zeigt `pistatus` vom pi5 (DNS, Backups, Container): oben Hostname und „läuft seit …“, darunter zwei Spalten **nach Thema**, je eine Karte oben und unten. Links Pi-hole: Ring mit dem Blockier-Anteil, daneben DNS-Anfragen und davon blockiert, darunter die Geräte mit den meisten Anfragen (alle, die `pistatus` liefert, derzeit bis 25; Balken relativ zum ersten, Name ohne Domain; UUID-, IP- oder leere Namen zeigen die IP, `localhost` den pi5). Rechts die Maschine: vier Werte im 2×2 (Temperatur, Lüfter, Arbeitsspeicher, SD-Karte), darunter Stromversorgung/Backup/Update und alle Container (Probleme zuerst, damit sie ohne Scrollen sichtbar sind, dann die Backup-Container mit Tag, dann der Rest in Docker-Reihenfolge). Beide unteren Listen scrollen (#39) statt abzuschneiden: die Geräte-Überschrift bleibt stehen, rechts scrollt die ganze Karte; solange unten noch etwas kommt, läuft der untere Rand aus (Maske, kein Scrollbalken); jeder Besuch beginnt oben. Ein Wisch nach oben, der in einer scrollbaren Liste beginnt, scrollt nur und öffnet nicht das Schnellmenü; waagrecht blättert er weiter die Screens. Regeln:
+**Screen 4 — pi5 (#24, Aufteilung #25).** Nur wenn das Backend `PI5_STATUS_URL` hat (oder im Demo-Modus); sonst endet die Reihe beim Wetter und nichts blättert hierher. Zeigt `pistatus` vom pi5 (DNS, Backups, Container): oben Hostname und „läuft seit …“, darunter zwei Spalten **nach Thema**, je eine Karte oben und unten. Links Pi-hole: Ring mit dem Blockier-Anteil, daneben DNS-Anfragen und davon blockiert, darunter die Geräte mit den meisten Anfragen (alle, die `pistatus` liefert, derzeit bis 25; Balken relativ zum ersten, Name ohne Domain; UUID-, IP- oder leere Namen zeigen die IP, `localhost` den pi5). Rechts die Maschine: vier Werte im 2×2 (Temperatur, Lüfter, Arbeitsspeicher, SD-Karte), darunter Stromversorgung/Backup/Update und alle Container (Probleme zuerst, damit sie ohne Scrollen sichtbar sind, dann die Backup-Container mit Tag, dann der Rest in Docker-Reihenfolge). Beide unteren Listen scrollen (#39) statt abzuschneiden: die Geräte-Überschrift bleibt stehen, rechts scrollt die ganze Karte; solange unten noch etwas kommt, läuft der untere Rand aus (Maske, kein Scrollbalken); jeder Besuch beginnt oben. Ein senkrechter Wisch, der in einer scrollbaren Liste beginnt, scrollt nur — auch am unteren Rand führt er dort nicht nach Home (#41); waagrecht blättert er weiter die Screens. Regeln:
 
 - **Kostet nichts, solange niemand hinschaut.** `/api/pi5` wird nur gepollt, solange der Screen sichtbar ist (30 s), wie die Spotify-Queue; kein Scheduler-Job, kein Abschnitt in `DashboardState`, kein Eintrag in `last_good.json`. Das Backend holt höchstens alle 10 s einmal vom pi5.
 - **Die Ampel kommt vom pi5.** Schwellen stehen nur in `pistatus` (Repo `pi5-config`); hier wird nur eingefärbt: neutral im Normalfall, Bernstein bei Warnung, veraltet und unbekannt, Rot bei Störung, fehlgeschlagen und gestoppt — an der betroffenen Zeile, keine Punkte, keine Badges.
@@ -98,13 +98,28 @@ Wichtige aktuelle UI-Entscheidungen:
 - Die Hero-Uhr ist per Touch umschaltbar zwischen `flip` (Standard), `lcd`, `pulse`, `qlocktwo`, `qlocktwo-ooe` und `analog`. Start-Face kommt aus `app.watch_face` bzw. `APP_WATCH_FACE`, die Nutzerwahl persistiert im `localStorage` — kein Server-Roundtrip.
 - Display-Größen (Flip-Ziffern, Puls, Temperatur, Spotify-Titel, Screensaver-Uhr) stehen in `"Inter Display", "Inter"`. Hat das Gerät kein Inter Display (fonts-inter < 4.0), fällt es auf Inter zurück — gleiche Metrik, etwas breitere Glyphen, kein Bruch.
 
-**Schnellmenü (Sheet von unten).** Wisch nach oben, Tipp auf den Griff am
-unteren Rand oder — seit #41, Schritt 1 — ein Wisch nach unten, der in den obersten
-60 px beginnt (`SHEET_EDGE_PX`), öffnet ein Sheet mit Uhr-Stil, Nachtmodus (Timer nur mit `APP_TIMERS_ENABLED`, #40), einem Chip, der
+**Navigation wie am Handy (#41): oben heißt Einstellungen, unten heißt Home.**
+Senkrechte Wische zählen nur vom Rand; mitten im Screen tut ein Wisch nach oben
+oder unten nichts.
+
+- **Home-Balken** unten mittig (120×5 px, Trefferfläche 200×26 px, in der
+  Body-Padding-Zone, überdeckt auf keinem Screen etwas): Tipp oder Wisch nach oben
+  darauf führt von jedem Screen direkt nach Home — ein Überblenden, kein Durchgleiten
+  der Screens dazwischen. Ebenso ein Wisch nach oben, der in den untersten 60 px
+  beginnt (`HOME_EDGE_PX`). Auf Home ist der Balken ausgeblendet; Overlays, Picker
+  und Screensaver liegen darüber (z-index), dafür gibt es keinen eigenen Zustand.
+  Er ist kein Seitenindikator.
+- **Schnellmenü (Sheet von oben).** Ein Wisch nach unten, der in den obersten 60 px
+  beginnt (`SHEET_EDGE_PX`, am Panel bestätigt mit v0.27.0), öffnet es; Wisch nach
+  oben auf dem Sheet, ×, oder Tipp daneben schließt es.
+
+Ausnahmen für beide Rand-Wische: Ein Wisch in einer scrollbaren pi5-Liste ist deren
+Scroll (#39), das Platten-Raster blättert selbst, das Warn-Overlay liegt außerhalb
+der Bühne.
+
+Das Schnellmenü enthält Uhr-Stil, Nachtmodus (Timer nur mit `APP_TIMERS_ENABLED`, #40), einen Chip, der
 den Screensaver sofort startet (normaler Tipp, kein Halten — harmlos und per
-Tipp auf die Uhr rückgängig), und den beiden Power-Aktionen. Der Griff (44×4 px, Trefferfläche 120×26 px) ist **kein**
-Seitenindikator: Er zeigt eine Kante, die sich hochziehen lässt, und liegt in
-der Body-Padding-Zone, damit er auf keinem Screen etwas überdeckt. Power-Aktionen
+Tipp auf die Uhr rückgängig), und die beiden Power-Aktionen. Power-Aktionen
 nur mit 2-s-Halten, nie per Tipp; ohne `APP_ALLOW_SHUTDOWN=true` sind sie
 deaktiviert und sagen warum.
 
@@ -166,7 +181,7 @@ Für lokale UI-Prüfung:
   Wetter-Detail mit Regen/Morgen/fernem Tag/Warnungen/Teilausfall, Screensaver mit Warnung)
   gegen den Demo-Server — headless Chromium, nicht
   WebKit; der Gerätecheck bleibt.
-- Touch-Gesten (Seitenwisch über alle fünf Screens, Blättern im Platten-Raster mit erfundenen Seiten, Wetter-Bedienung und Warn-Overlay, scrollende pi5-Listen, Schnellmenü, Screensaver): `python3 scripts/check-gestures.py`
+- Touch-Gesten (Seitenwisch über alle fünf Screens, Blättern im Platten-Raster mit erfundenen Seiten, Wetter-Bedienung und Warn-Overlay, scrollende pi5-Listen, Schnellmenü vom oberen Rand, Home-Balken und unterer Rand, Screensaver): `python3 scripts/check-gestures.py`
   gegen den Demo-Server, WebKit und Chromium; `--self-test` prüft, dass das Skript
   eine eingebaute Störung erkennt. Alle drei Flächen (Stage, Screensaver, Platten-Raster beim Durchblättern) teilen sich `createGestureTracker`
   in `app.js` — Engine-Handling (Pointer/Touch, Abbruch) nur dort ändern.

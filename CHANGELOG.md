@@ -11,6 +11,17 @@ Commit einzeln aufzuführen.
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-08
+
+### Geändert
+- Navigation wie am Handy (#41): oben heißt Einstellungen, unten heißt Home.
+  Unten mittig sitzt ein Home-Balken statt des Griffs; Tipp oder Wisch nach oben
+  darauf — oder ein Wisch nach oben aus den untersten 60 px — führt von jedem
+  Screen direkt nach Home, ohne durch die Screens dazwischen zu gleiten. Auf Home
+  ist er ausgeblendet. Das Schnellmenü kommt jetzt von oben (Wisch nach unten vom
+  oberen Rand) und schließt mit einem Wisch nach oben. Ein Wisch nach oben mitten
+  im Screen öffnet es nicht mehr.
+
 ## [0.27.0] - 2026-12-08
 
 ### Hinzugefügt

@@ -618,7 +618,12 @@ async def run(url: str, out: Path, only: str = "") -> None:
                 elif action == "picker":
                     await page.click("#spotify-detail-open-picker")
                 elif action == "sheet":
-                    await page.click("#sheet-handle")
+                    # #41: the quick sheet opens with a swipe down from the top edge.
+                    await page.mouse.move(512, 10)
+                    await page.mouse.down()
+                    await page.mouse.move(512, 200, steps=5)
+                    await page.mouse.up()
+                    await page.wait_for_timeout(300)
                 elif action == "screensaver":
                     # 5 s is the floor resetIdleTimer enforces; photos crossfade 1.2 s.
                     await page.wait_for_timeout(7500)

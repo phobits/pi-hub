@@ -265,12 +265,18 @@ for fam in FAMILIES:
         if (first, second) != ("spotify", "home"):
             return f"screens {first}, {second}"
 
-    @case(f"stage: swipe up opens the quick sheet ({fam})")
-    async def _stage_sheet(run: Run, fam=fam):
+    @case(f"stage: swipe up from the bottom edge goes home, mid-screen it does nothing ({fam})")
+    async def _stage_home_edge(run: Run, fam=fam):
+        # #41: from Spotify; x=300 keeps clear of the home bar (it has its own tracker).
         await run.fresh()
-        await run.gesture("#screen-stage", fam, [[500, 450], [500, 350], [500, 250]])
-        if not await run.page.evaluate(SHEET_OPEN):
-            return "sheet closed"
+        await run.gesture("#screen-stage", fam, horizontal(-200))
+        await run.gesture("#screen-stage", fam, [[300, 450], [300, 350], [300, 250]])
+        mid = await run.page.evaluate(SCREEN)
+        mid_sheet = await run.page.evaluate(SHEET_OPEN)
+        await run.gesture("#screen-stage", fam, [[300, 585], [300, 485], [300, 385]])
+        edge = await run.page.evaluate(SCREEN)
+        if (mid, mid_sheet, edge) != ("spotify", False, "home"):
+            return f"mid={mid} sheet={mid_sheet} edge={edge}"
 
     @case(f"stage: swipe down from the top edge opens the quick sheet ({fam})")
     async def _stage_sheet_top(run: Run, fam=fam):
@@ -404,11 +410,11 @@ async def _wx_swipe_over_day(run: Run):
         return f"screen={screen}, far day selected={await run.page.evaluate(FAR_DAY)}"
 
 
-@case("weather: swipe up opens the quick sheet there too")
+@case("weather: swipe down from the top opens the quick sheet there too")
 async def _wx_sheet(run: Run):
     await run.fresh()
     await run.to_weather()
-    await run.gesture("#screen-stage", "both", [[500, 300], [500, 200], [500, 100]])
+    await run.gesture("#screen-stage", "both", [[500, 20], [500, 120], [500, 220]])
     if not await run.page.evaluate(SHEET_OPEN) or await run.page.evaluate(SCREEN) != "weather":
         return "no sheet, or the page moved"
 
@@ -514,17 +520,23 @@ PI5_SCROLL = """() => {
 }"""
 
 
-@case("pi5: lists scroll, a swipe up there does not open the quick sheet, sideways still pages")
+@case("pi5: lists scroll, a swipe up from their bottom edge does not go home, sideways still pages")
 async def _pi5_lists_scroll(run: Run):
-    # #39: the demo has 3 + 6 rows in the services card, 7 fit.
+    # #39: the demo has 3 + 6 rows in the services card, 7 fit. #41: the list
+    # reaches into the bottom strip, where a swipe up elsewhere goes home.
     await run.fresh()
     await run.to_weather()
     await run.gesture("#screen-stage", "both", horizontal(-200))
     await run.page.wait_for_timeout(800)
     start = await run.page.evaluate(PI5_SCROLL)
     x, y = await run.page.evaluate(CENTER, "#pi5-services-scroll")
-    await run.gesture("#pi5-services-scroll", "both", [[x, y + 60], [x, y - 40], [x, y - 140]])
-    sheet_in_list = await run.page.evaluate(SHEET_OPEN)
+    bottom = await run.page.evaluate(
+        "() => document.getElementById('pi5-services-scroll').getBoundingClientRect().bottom")
+    if bottom < 600 - 50:
+        return f"list ends at {bottom}, not in the bottom strip — the case proves nothing"
+    edge_y = bottom - 6
+    await run.gesture("#pi5-services-scroll", "both", [[x, edge_y], [x, edge_y - 100], [x, edge_y - 200]])
+    left_pi5 = await run.page.evaluate(SCREEN) != "pi5"
     await run.page.mouse.move(x, y)
     await run.page.mouse.wheel(0, 600)
     await run.page.wait_for_timeout(300)
@@ -534,15 +546,58 @@ async def _pi5_lists_scroll(run: Run):
     await run.gesture("#screen-stage", "both", horizontal(200))
     await run.page.wait_for_timeout(300)
     back = await run.page.evaluate(PI5_SCROLL)
-    # Outside the lists the quick sheet still opens.
-    await run.gesture("#screen-stage", "both", [[500, 260], [500, 160], [500, 60]])
+    # Outside the lists the quick sheet still opens from the top edge.
+    await run.gesture("#screen-stage", "both", [[500, 20], [500, 120], [500, 220]])
     sheet_outside = await run.page.evaluate(SHEET_OPEN)
-    if not (start == {"top": 0, "more": "true"} and not sheet_in_list
+    if not (start == {"top": 0, "more": "true"} and not left_pi5
             and scrolled["top"] > 0 and scrolled["more"] == "false"
             and paged == "records" and back["top"] == 0 and back["more"] == "true"
             and sheet_outside):
-        return (f"start={start} sheet_in_list={sheet_in_list} scrolled={scrolled} "
+        return (f"start={start} left_pi5={left_pi5} scrolled={scrolled} "
                 f"paged={paged} back={back} sheet_outside={sheet_outside}")
+
+
+HOME_BAR_SHOWN = "() => !document.getElementById('home-bar').hidden"
+
+
+@case("home bar: hidden on home, a tap from the records screen goes straight home")
+async def _home_bar_tap(run: Run):
+    await run.fresh()
+    on_home = await run.page.evaluate(HOME_BAR_SHOWN)
+    for _ in range(4):
+        await run.gesture("#screen-stage", "both", horizontal(-200))
+    away = await run.page.evaluate(SCREEN)
+    shown = await run.page.evaluate(HOME_BAR_SHOWN)
+    x, y = await run.page.evaluate(CENTER, "#home-bar")
+    await run.tap(x, y)
+    back = await run.page.evaluate(SCREEN)
+    hidden_again = not await run.page.evaluate(HOME_BAR_SHOWN)
+    if (on_home, away, shown, back, hidden_again) != (False, "records", True, "home", True):
+        return f"on_home={on_home} away={away} shown={shown} back={back} hidden_again={hidden_again}"
+
+
+for fam in FAMILIES:
+    @case(f"home bar: swipe up on it goes home ({fam})")
+    async def _home_bar_swipe(run: Run, fam=fam):
+        await run.fresh()
+        await run.to_weather(fam)
+        # Without this, a swallowed page swipe never leaves home and "home"
+        # afterwards would pass for the wrong reason (caught by --self-test).
+        away = await run.page.evaluate(SCREEN)
+        await run.gesture("#home-bar", fam, [[512, 590], [512, 540], [512, 480]])
+        back = await run.page.evaluate(SCREEN)
+        if (away, back) != ("weather", "home"):
+            return f"away={away} back={back}"
+
+
+@case("quick sheet: a swipe up on the panel closes it")
+async def _sheet_close_up(run: Run):
+    await run.fresh()
+    await run.gesture("#screen-stage", "both", [[500, 20], [500, 120], [500, 220]])
+    opened = await run.page.evaluate(SHEET_OPEN)
+    await run.gesture("#quick-sheet-panel", "pointer", [[500, 300], [500, 200], [500, 100]])
+    if not opened or await run.page.evaluate(SHEET_OPEN):
+        return f"opened={opened}, still open after swipe up"
 
 
 @case("screensaver: the warning line is not a wake target", positive=False)

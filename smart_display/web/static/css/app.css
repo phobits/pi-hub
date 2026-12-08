@@ -146,7 +146,7 @@ h3 {
   overflow: hidden;
   /* pan-y: the horizontal axis is the swipe handler's; vertical panning stays
      with the browser. The agenda does not scroll (its row budget trims to
-     fit), but a swipe up still has to reach the sheet handler cleanly. */
+     fit), but the edge swipes (#41) still have to reach the handler cleanly. */
   touch-action: pan-y;
 }
 
@@ -1861,30 +1861,48 @@ body[data-night="true"] .music__art {
 }
 
 /* =============================================================================
-   Quick sheet (Ticket #2/#3)
+   Home bar (#41) and quick sheet (Ticket #2/#3, from the top since #41)
    ========================================================================== */
-.sheet-handle {
+/* Bottom centre, in the body padding zone like the old grip, so it covers
+   nothing on any screen. Overlays and the screensaver lie above it. */
+.home-bar {
   appearance: none;
   border: 0;
   position: fixed;
   left: 50%;
   bottom: 0;
   z-index: 15;
-  width: 120px;
+  width: 200px;
   height: 26px;
   padding: 0;
   background: transparent;
   transform: translateX(-50%);
   cursor: pointer;
+  touch-action: none;
   -webkit-tap-highlight-color: transparent;
 }
 
-.sheet-handle span,
+.home-bar[hidden] {
+  display: none;
+}
+
+.home-bar span {
+  display: block;
+  width: 120px;
+  height: 5px;
+  margin: 12px auto 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.32);
+}
+
+body[data-night="true"] .home-bar span {
+  background: rgba(255, 255, 255, 0.16);
+}
+
 .sheet__grip {
   display: block;
   width: 44px;
   height: 4px;
-  margin: 0 auto;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.2);
 }
@@ -1910,13 +1928,13 @@ body[data-night="true"] .music__art {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: 0;
+  top: 0;
   height: 380px;
-  padding: 14px 32px 20px;
-  border-top: 1px solid var(--hair);
-  border-radius: 28px 28px 0 0;
+  padding: 36px 32px 20px;
+  border-bottom: 1px solid var(--hair);
+  border-radius: 0 0 28px 28px;
   background: #0e1115;
-  transform: translateY(100%);
+  transform: translateY(-100%);
   transition: transform 220ms ease;
   overflow: hidden;
 }
@@ -1935,7 +1953,10 @@ body[data-night="true"] .picker__sheet {
 }
 
 .sheet__grip {
-  margin-bottom: 18px;
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
 }
 
 .sheet__close {

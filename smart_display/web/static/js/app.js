@@ -43,10 +43,12 @@
   // than a phone flick, and 800 ms rejected careful gestures outright.
   const SWIPE_MAX_MS = 1500;
   const SWIPE_AXIS_RATIO = 1.3;
-  // #41: a swipe down that starts this close to the top edge opens the quick
-  // sheet. Whether the Waveshare panel reports touches this high is what step 1
-  // of #41 tests on the device.
+  // #41: navigation like a phone — top edge = settings, bottom edge = home.
+  // A swipe down that starts this close to the top edge opens the quick sheet
+  // (confirmed on the panel, v0.27.0); a swipe up that starts this close to
+  // the bottom edge goes home.
   const SHEET_EDGE_PX = 60;
+  const HOME_EDGE_PX = 60;
   const lastRenderedSectionKeys = {
     weather: "",
     calendar: "",
@@ -946,7 +948,7 @@
     timerAlarmStop: document.getElementById("timer-alarm-stop"),
     timerAlarmExtend: document.getElementById("timer-alarm-extend"),
     // Ticket #2/#3: quick sheet.
-    sheetHandle: document.getElementById("sheet-handle"),
+    homeBar: document.getElementById("home-bar"),
     quickSheet: document.getElementById("quick-sheet"),
     quickSheetBackdrop: document.getElementById("quick-sheet-backdrop"),
     quickSheetPanel: document.getElementById("quick-sheet-panel"),
@@ -4284,6 +4286,9 @@
 
     activeScreen = target;
     nodes.screenStage.dataset.activeScreen = target;
+    // #41: the home bar is the way back, so it has no job on home itself.
+    // Overlays and the screensaver lie above it (z-index), no state needed.
+    nodes.homeBar.hidden = target === "home";
     if (!animate) {
       nodes.screenStage.classList.add("is-instant");
     } else {
@@ -4510,17 +4515,18 @@
   }
 
   function finishPageSwipe({ startY, dx, dy }) {
+    // #41: vertical swipes count only from an edge — down from the top strip
+    // opens the quick sheet, up from the bottom strip goes home. Same length
+    // and axis-ratio thresholds as the horizontal page swipe. A drag inside a
+    // scrolling pi5 list is that list's scroll, also at the edges.
     const vertical = Math.abs(dy) > Math.abs(dx) * SWIPE_AXIS_RATIO;
-    // Ticket #2/#3: a clear upward swipe opens the quick sheet. Same length
-    // and axis-ratio thresholds as the horizontal page swipe, mirrored.
-    // #41: so does a swipe down that starts in the top strip. Either way a
-    // drag inside a scrolling pi5 list is that list's scroll.
-    const up = -dy >= SWIPE_MIN_X && vertical;
     const downFromTop = startY <= SHEET_EDGE_PX && dy >= SWIPE_MIN_X && vertical;
-    if (up || downFromTop) {
+    const upFromBottom = startY >= window.innerHeight - HOME_EDGE_PX && -dy >= SWIPE_MIN_X && vertical;
+    if (downFromTop || upFromBottom) {
       if (pageSwipeInScroller) return;
       suppressClickUntil = performance.now() + 150;
-      openQuickSheet();
+      if (downFromTop) openQuickSheet();
+      else goHome();
       return;
     }
     if (
@@ -4539,6 +4545,13 @@
       return;
     }
     setActiveScreen(SCREEN_ORDER[index]);
+  }
+
+  // #41: straight to home from any screen — one cross-fade, not a slide
+  // through every screen in between.
+  function goHome() {
+    if (screensaverActive) return;
+    setActiveScreen("home");
   }
 
   // ---- Detail-screen seek ------------------------------------------------
@@ -5879,20 +5892,25 @@
     }
 
     // ---- Quick sheet, timers, night, power (Tickets #2/#3) -----------------
-    nodes.sheetHandle.addEventListener("click", () => {
-      if (screensaverActive) return;
-      if (quickSheetOpen) closeQuickSheet();
-      else openQuickSheet();
+    // #41: the home bar — a tap or a swipe up on it goes home. It sits
+    // outside the stage, so it needs its own tracker for the swipe.
+    nodes.homeBar.addEventListener("click", goHome);
+    createGestureTracker(nodes.homeBar, {
+      onBegin: () => !screensaverActive,
+      onFinish: ({ dx, dy }) => {
+        if (-dy >= SWIPE_MIN_X / 2 && Math.abs(dy) > Math.abs(dx)) goHome();
+      },
     });
     nodes.quickSheetClose.addEventListener("click", closeQuickSheet);
     nodes.quickSheetBackdrop.addEventListener("click", closeQuickSheet);
-    // Swipe down on the panel closes it; buttons inside still tap normally.
+    // #41: the sheet comes from the top, so a swipe up on it closes it;
+    // buttons inside still tap normally.
     let sheetSwipeStartY = null;
     nodes.quickSheetPanel.addEventListener("pointerdown", (event) => {
       sheetSwipeStartY = event.clientY;
     }, { passive: true });
     nodes.quickSheetPanel.addEventListener("pointerup", (event) => {
-      if (sheetSwipeStartY !== null && event.clientY - sheetSwipeStartY >= SWIPE_MIN_X) {
+      if (sheetSwipeStartY !== null && sheetSwipeStartY - event.clientY >= SWIPE_MIN_X) {
         closeQuickSheet();
       }
       sheetSwipeStartY = null;

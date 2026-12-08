@@ -347,7 +347,12 @@ class Run:
         return await self.text("#status-note") if await self.shown("#status-note") else ""
 
     async def start_screensaver(self) -> None:
-        await self.page.click("#sheet-handle")
+        # #41: the quick sheet opens with a swipe down from the top edge.
+        await self.page.mouse.move(512, 10)
+        await self.page.mouse.down()
+        await self.page.mouse.move(512, 200, steps=5)
+        await self.page.mouse.up()
+        await self.page.wait_for_timeout(300)
         await self.page.click("#screensaver-start")
         await self.page.wait_for_timeout(100)
 

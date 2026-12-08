@@ -440,8 +440,9 @@
 
     </div>
 
-    <!-- Ticket #2/#3: quick sheet. Swipe up from anywhere or tap the grip. -->
-    <button type="button" class="sheet-handle" id="sheet-handle" aria-label="Schnellmenü öffnen"><span aria-hidden="true"></span></button>
+    <!-- #41: home bar, bottom centre. Tap or swipe up = home; hidden on home.
+         The quick sheet opens with a swipe down from the top edge. -->
+    <button type="button" class="home-bar" id="home-bar" aria-label="Zum Startbildschirm" hidden><span aria-hidden="true"></span></button>
 
     <div class="sheet" id="quick-sheet" aria-hidden="true" role="dialog" aria-modal="true" aria-label="Schnellmenü">
       <div class="sheet__backdrop" id="quick-sheet-backdrop"></div>
