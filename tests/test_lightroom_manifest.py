@@ -19,6 +19,7 @@ from smart_display.cache.image_cache import (
     ImageCache,
     UNCHANGED_RENDITION_MAX_ATTEMPTS,
 )
+from smart_display.models import PhotoManifestEntry
 from smart_display.providers.lightroom_source import (
     LightroomSourceProvider,
     _extract_lightroom_api_images,
@@ -1178,6 +1179,37 @@ class LocalEntriesTest(unittest.TestCase):
         self.assertEqual(len(set(selections[:3])), 3)
         self.assertEqual(len(set(selections[3:])), 3)
         self.assertTrue(all(a != b for a, b in zip(selections, selections[1:])))
+
+    def test_new_round_keeps_recently_shown_photos_apart(self) -> None:
+        # Ticket #43: a photo from the end of one round must not return right
+        # at the start of the next.
+        for size in (2, 3, 4, 7, 30):
+            with self.subTest(size=size):
+                pool = [
+                    PhotoManifestEntry(
+                        id=str(index),
+                        source_url=f"https://example.com/{index}.jpg",
+                        local_path=f"/tmp/{index}.jpg",
+                        public_path=f"/media/screensaver/{index}.jpg",
+                        width=1024,
+                        height=600,
+                    )
+                    for index in range(size)
+                ]
+                cache = self._make_cache()
+                shown = [
+                    cache._select_locked(pool).public_path for _ in range(size * 60)
+                ]
+
+                last_seen: dict[str, int] = {}
+                between = []
+                for position, path in enumerate(shown):
+                    if path in last_seen:
+                        between.append(position - last_seen[path] - 1)
+                    last_seen[path] = position
+                self.assertGreaterEqual(min(between), max(1, size // 3))
+                for start in range(0, len(shown), size):
+                    self.assertEqual(len(set(shown[start : start + size])), size)
 
     def test_local_only_provider_reports_healthy_photo_count(self) -> None:
         config = make_app_config(self.tmp)

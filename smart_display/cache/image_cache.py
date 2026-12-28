@@ -164,8 +164,9 @@ class ImageCache:
         self._local_scanned_at = float("-inf")
         self._local_next_expiry = float("inf")
         # Photos shown in the current round, so a pool that grows mid-round
-        # (a newly prepared local photo) does not re-shuffle the round.
-        self._shown_this_round: set[str] = set()
+        # (a newly prepared local photo) does not re-shuffle the round. A dict
+        # for its order: the next round holds back the ones shown last.
+        self._shown_this_round: dict[str, None] = {}
         # Waitress serves /api/screensaver/next on several threads; the
         # rotation queue and the local-photo bookkeeping are shared state.
         # ``_lock`` guards short critical sections only. Decoding runs under
@@ -174,7 +175,6 @@ class ImageCache:
         self._prepare_lock = threading.Lock()
         self._selection_queue: list[PhotoManifestEntry] = []
         self._selection_signature: tuple[str, ...] = ()
-        self._last_selection_path: str | None = None
         # Plan C2: caching the demo-entries list avoids re-walking the demo
         # directory every slideshow tick (≤15 s on the Pi). Invalidate via
         # manifest mtime so edits still land on the next call.
@@ -335,7 +335,7 @@ class ImageCache:
         if not pool:
             self._selection_queue = []
             self._selection_signature = ()
-            self._shown_this_round = set()
+            self._shown_this_round = {}
             return None
 
         by_path = {entry.public_path: entry for entry in pool}
@@ -344,7 +344,9 @@ class ImageCache:
             # The pool changed mid-round. Keep what is still queued, drop what
             # left, and slot photos that are new to this round in at random —
             # re-shuffling everything would bring back photos already shown.
-            self._shown_this_round &= by_path.keys()
+            self._shown_this_round = {
+                path: None for path in self._shown_this_round if path in by_path
+            }
             queued = [
                 by_path[entry.public_path]
                 for entry in self._selection_queue
@@ -358,28 +360,29 @@ class ImageCache:
             self._selection_signature = signature
 
         if not self._selection_queue:
-            self._selection_queue = list(pool)
-            self._random.shuffle(self._selection_queue)
-            self._shown_this_round = set()
-
-            # Every photo appears once per shuffled round. At the boundary
-            # between rounds, avoid placing the previous final photo first
-            # again; otherwise the screen can look frozen for 30 seconds.
-            if len(self._selection_queue) > 1:
-                next_index = len(self._selection_queue) - 1
-                if (
-                    self._selection_queue[next_index].public_path
-                    == self._last_selection_path
-                ):
-                    self._selection_queue[0], self._selection_queue[next_index] = (
-                        self._selection_queue[next_index],
-                        self._selection_queue[0],
-                    )
+            self._selection_queue = self._new_round_locked(pool)
+            self._shown_this_round = {}
 
         selected = self._selection_queue.pop()
-        self._shown_this_round.add(selected.public_path)
-        self._last_selection_path = selected.public_path
+        self._shown_this_round[selected.public_path] = None
         return selected
+
+    def _new_round_locked(
+        self, pool: list[PhotoManifestEntry]
+    ) -> list[PhotoManifestEntry]:
+        """Shuffle the next round, spaced from the one that just ended (#43).
+
+        The last third shown stays out of the first third of the new round, so
+        at least ``len(pool) // 3`` other photos lie between two showings of
+        the same one. The queue is popped from its end.
+        """
+        gap = max(1, len(pool) // 3) if len(pool) > 1 else 0
+        recent = set(list(self._shown_this_round)[-gap:]) if gap else set()
+        fresh = [entry for entry in pool if entry.public_path not in recent]
+        self._random.shuffle(fresh)
+        rest = fresh[gap:] + [entry for entry in pool if entry.public_path in recent]
+        self._random.shuffle(rest)
+        return rest + fresh[:gap]
 
     def local_entries(
         self,

@@ -4725,7 +4725,7 @@
   // then toggles the ``is-active`` class to trigger the CSS opacity swap.
   // We intentionally do NOT preload "the next next image": every call to
   // /api/screensaver/next pops the server's shuffled round (each photo once,
-  // no immediate repeat), so a speculative fetch would consume an entry, and
+  // repeats spaced apart), so a speculative fetch would consume an entry, and
   // a third decoded 1024x600 bitmap costs WPE memory on the 512 MB Pi.
   let activeScreensaverSlot = null;
 

@@ -11,6 +11,14 @@ Commit einzeln aufzuführen.
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-28
+
+### Geändert
+- Screensaver: Mindestabstand zwischen zwei Auftritten desselben Fotos (#43).
+  Bisher konnte ein Foto vom Ende eines Durchgangs am Anfang des nächsten gleich
+  wieder kommen. Jetzt liegt immer mindestens ein Drittel des Albums dazwischen
+  (bei 237 Fotos rund 20 Minuten).
+
 ## [0.29.0] - 2026-12-08
 
 ### Geändert
